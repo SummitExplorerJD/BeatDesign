@@ -4,6 +4,8 @@ import {
   invalidateWorkspaceAfterGeneration,
 } from '@/core/workspace-lib/app/workspace-query-invalidation';
 import { generationValidationConstraints } from '@/core/effects/validation';
+import { ComposerSlot, useWorkspaceComposer } from '@/components/app/workspace-composer';
+import { useGenerationPreferences, useModelChoice } from '@/components/app/generation-preferences';
 import {
   type WorkspaceModelOption,
   getCanonicalWorkspaceModelId,
@@ -220,14 +222,16 @@ export function BeatCanvasShell({
     initialModelId,
     imageModels,
   });
+  const { provider, choose } = useWorkspaceComposer();
+  const { prefs } = useGenerationPreferences();
   const initialImageModel = getSelectableModel(
     imageModels,
-    canonicalInitialModelId ??
+    canonicalInitialModelId ?? prefs.defaults.beatapi.image ??
       getDefaultSelectableWorkspaceModel('ai-image')?.id
   );
   const initialVideoModel = getSelectableModel(
     videoModels,
-    canonicalInitialModelId
+    canonicalInitialModelId ?? prefs.defaults.beatapi.video ?? null
   );
 
   const {
@@ -273,6 +277,10 @@ export function BeatCanvasShell({
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isCanvasReady, setIsCanvasReady] = useState(false);
+  useModelChoice(projectId, ({ id, kind }) => {
+    if (!isCanvasReady || id.includes(':')) return;
+    createDraftCard({ taskType: kind, selectedModelId: id, prompt: '', referenceCardIds: [] });
+  });
   const [canvasDocumentRevision, setCanvasDocumentRevision] = useState(0);
   const [allowEmptyProjectSnapshot, setAllowEmptyProjectSnapshot] =
     useState(false);
@@ -452,7 +460,7 @@ export function BeatCanvasShell({
   }, [uploadFiles]);
 
   const {
-    handleCreatePromptDraft,
+    handleCreatePromptDraft: createBeatDraft,
     handleDraftAnalysisDepthChange,
     handleDraftAspectRatioChange,
     handleDraftBackgroundSourceChange,
@@ -478,6 +486,11 @@ export function BeatCanvasShell({
     setActiveComposerCardId,
     updateDraftCard,
   });
+
+  const handleCreatePromptDraft = useCallback((type: Parameters<typeof createBeatDraft>[0]) => {
+    if (provider === 'openrouter') return choose(provider, type === 'video' ? 'video' : 'image');
+    if (provider === 'beatapi') createBeatDraft(type);
+  }, [provider, choose, createBeatDraft]);
 
   const {
     handleGenerateDraft,
@@ -1674,6 +1687,7 @@ export function BeatCanvasShell({
             />
           </Suspense>
         </BeatCanvasFrontLayerProvider>
+        <ComposerSlot canvas />
 
         <div className="pointer-events-none absolute inset-0">
           {/* Floating Left Toolbar */}

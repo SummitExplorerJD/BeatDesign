@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const pages = [
+  'terms-of-service.es.mdx',
+  'privacy-policy.es.mdx',
   'terms-of-service.en.mdx',
   'terms-of-service.zh.mdx',
   'terms-of-service.ja.mdx',
@@ -25,7 +27,7 @@ for (const page of pages) {
     assert.doesNotMatch(markdown, /^#\s+/m);
     assert.doesNotMatch(
       markdown,
-      /^\*(?:Last updated|最近更新|最終更新)[^\n]*\*$/m
+      /^\*(?:Last updated|Última actualización|最近更新|最終更新)[^\n]*\*$/m
     );
   });
 }

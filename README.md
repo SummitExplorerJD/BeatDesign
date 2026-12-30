@@ -40,7 +40,7 @@ The repository and integration manifests are prepared for **v0.2.5**; publicatio
 - **Consistent generation versions:** Canvas previews and Take selection agree on the latest successful output; manual selections and concrete timeline Assets are preserved.
 - **Faster project entry:** choosing Canvas or Studio creates one project and opens it directly, with retry protection.
 - **Reliable audio export:** MCP timeline rendering preserves clip gain across sequential shots, with peak protection for overlapping audio.
-- **30 MCP tools:** Agents can update project settings through the same revision-checked command path as the UI. Canvas undo/redo can save an intentionally empty canvas; Windows test portability and narrow-screen layout are improved.
+- **MCP project settings in v0.2.5:** Agents can update project settings through the same revision-checked command path as the UI. Canvas undo/redo can save an intentionally empty canvas; Windows test portability and narrow-screen layout are improved.
 
 Already available: tail-frame continuation, Canvas-to-Editor handoff, image overlays, styled SRT captions, browser-native MP4 export, and MCP timeline rendering. Browser export needs no system FFmpeg; MCP frame extraction needs `ffmpeg`, and MCP timeline rendering also needs `ffprobe`.
 
@@ -92,7 +92,9 @@ pnpm dev
 
 Open [http://127.0.0.1:3020](http://127.0.0.1:3020).
 
-Add your own [BeatAPI API key](https://beatapi.io/dashboard/apikeys) only when you want to generate or analyze media, or use AI redo. Selecting a local file does not upload it to a provider.
+BeatAPI remains the default for remote work. Configure your [BeatAPI API key](https://beatapi.io/dashboard/apikeys) for its generation, analysis or AI redo features. Selecting a local file does not upload it to a provider.
+
+This source branch also includes an optional [OpenRouter adapter](./docs/OPENROUTER.md) for images and video. Open **Connections → OpenRouter** to configure a separate key and inspect the catalog. Set local caps under **Usage**. OpenRouter submissions require interactive review. Automated tests use simulated provider responses. Live billing and media delivery remain unverified.
 
 ### Choose how to run BeatDesign
 
@@ -104,7 +106,7 @@ Add your own [BeatAPI API key](https://beatapi.io/dashboard/apikeys) only when y
 
 ## Use BeatDesign with an Agent
 
-BeatDesign exposes 30 local MCP tools for Skills, Projects, Assets, Canvas, generation, and Editor operations, including built-in Skill discovery and authoritative MP4 timeline rendering. Agent changes use the same project services and become visible in the browser workspace.
+This branch exposes 32 local MCP tools for Skills, Projects, Assets, Canvas, generation and Editor operations, including [OpenRouter draft preparation](./docs/MCP.md#openrouter-review-from-mcp). Agent changes use the same project services and become visible in the browser workspace.
 
 After connecting your MCP host, you can ask:
 
@@ -140,7 +142,7 @@ After connecting your MCP host, you can ask:
 - Project Assets shared across Studio, Canvas, Editor, and MCP.
 - Non-destructive timeline editing with image, video, audio, movable image overlays, and styled SRT caption tracks.
 - Local preview and browser-side H.264/AAC MP4 export with WebCodecs and Mediabunny.
-- English, Chinese, and Japanese interfaces.
+- English, Chinese, Japanese, and Spanish interfaces.
 - Local stdio and Streamable HTTP MCP transports.
 
 BeatDesign currently focuses on local, short-form creative workflows. Hosted collaboration, multiple named timelines, advanced transitions, speed controls, waveforms, and desktop packaging remain outside the current release.

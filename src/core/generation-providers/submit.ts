@@ -1,4 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
+import { reviewBudget } from './openrouter/budget';
+import { getDb } from '@/core/workspace-lib/db-adapter';
 
 import {
   normalizeAssetFirstGenerationRequest,
@@ -7,6 +9,7 @@ import {
 import { compileAssetFirstGenerationInput } from '@/core/commands/generation-compiler';
 import {
   claimGenerationUploadSlot,
+  boundIntentId,
   completeGenerationUploadSlot,
   failGenerationUploadIntent,
   issueGenerationUploadIntent,
@@ -29,6 +32,7 @@ import {
 } from './model-catalog';
 import {
   getActiveGenerationProvider,
+  getGenerationProvider,
   getGenerationModelBinding,
 } from './registry';
 import {
@@ -151,6 +155,18 @@ export async function preflightAssetFirstGeneration(source: unknown) {
   const generation = normalizeAssetFirstGenerationRequest(source);
   const project = await getProject({ projectId: generation.projectId });
   if (!project || project.status !== 'active') throw new Error('Project not found');
+  const namespace = generation.modelId.split(':')[0];
+  if (generation.modelId.includes(':')) {
+    const dynamic = getGenerationProvider(namespace);
+    if (!dynamic?.prepareGeneration) throw new Error('Unsupported generation provider');
+    const validation = validateGenerationPrompt(generation.prompt, getGenerationPromptConstraints({ modelId: generation.modelId }));
+    if (!validation.ok && generation.prompt.trim()) throw new Error('invalid_prompt');
+    await dynamic.assertConfigured?.();
+    const prepared = await dynamic.prepareGeneration(generation);
+    if (!prepared.promptOptional && !generation.prompt.trim()) throw new Error('invalid_prompt');
+    if (prepared.effect.provider !== namespace || prepared.modelId !== generation.modelId) throw new Error('Provider mismatch');
+    return { generation, dynamic: prepared, binding: { effectId: prepared.effect.id }, expectedUploadCount: 0 };
+  }
   const provider = getActiveGenerationProvider();
   const binding = getGenerationModelBinding({
     modelId: generation.modelId,
@@ -214,24 +230,49 @@ export async function preflightAssetFirstGeneration(source: unknown) {
 }
 
 export async function createAssetFirstGenerationIntent(source: unknown) {
+  return (await reviewAssetFirstGeneration(source)).uploadIntentToken;
+}
+
+export async function reviewAssetFirstGeneration(source: unknown) {
   const prepared = await preflightAssetFirstGeneration(source);
-  return issueGenerationUploadIntent({
+  const charge = prepared.dynamic
+    ? await getDb().then(db => reviewBudget(db, prepared.generation.projectId, prepared.dynamic!.input))
+      .catch(() => { throw new Error('budget_blocked'); })
+    : undefined;
+  const uploadIntentToken = await issueGenerationUploadIntent({
+    fingerprint: prepared.dynamic?.fingerprint,
     projectId: prepared.generation.projectId,
     effectId: prepared.binding.effectId,
     expectedUploadCount: prepared.expectedUploadCount,
   });
+  const estimate = prepared.dynamic?.input.estimatedCostUsd;
+  return { uploadIntentToken, ...(charge ? { charge } : {}), ...(typeof estimate === 'string' ? { estimatedCostUsd: estimate } : {}) };
 }
 
 export async function submitAssetFirstGeneration({
   generation: source,
   origin,
   generationIntentId,
+  confirmed, budgetConfirmed,
 }: {
+  confirmed?: boolean;
+  budgetConfirmed?: boolean;
   generation: AssetFirstGenerationRequest | unknown;
   origin: 'ui' | 'mcp' | 'cli' | 'system';
   generationIntentId?: string;
 }) {
-  const { generation, binding, expectedUploadCount } = await preflightAssetFirstGeneration(source);
+  const { generation, binding, expectedUploadCount, dynamic } = await preflightAssetFirstGeneration(source);
+  if (dynamic) {
+    if (origin !== 'ui' || confirmed !== true || typeof generationIntentId !== 'string' || !generationIntentId) {
+      throw new Error('confirmation_required');
+    }
+    return submitEffectGeneration({
+      effectId: binding.effectId, projectId: generation.projectId, input: dynamic.input,
+      generationIntentId: boundIntentId(generationIntentId, dynamic.fingerprint),
+      metadata: { origin, requestVersion: generation.version, logicalModelId: generation.modelId },
+      prepared: dynamic, budgetConfirmed,
+    });
+  }
   const intentId = generationIntentId || await issueGenerationUploadIntent({
     projectId: generation.projectId,
     effectId: binding.effectId,

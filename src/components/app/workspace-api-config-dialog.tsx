@@ -15,8 +15,12 @@ import {
   getBeatCanvasProviderPublicConfig,
 } from '@/core/beatcanvas/providers/provider-config';
 import { useTranslations } from '@/core/workspace-lib/shims/next-intl';
-import { apiGet, apiPost } from '@/lib/api-client';
+import { ApiError, apiGet, apiPost } from '@/lib/api-client';
+import { UsagePanel } from './usage-panel';
 import { maskApiKeyPreview } from '@/lib/mask-api-key';
+import { OpenRouterCatalog } from './openrouter-catalog';
+import { GenerationModelPanel } from './generation-model-picker';
+import { useGenerationPreferences } from './generation-preferences';
 
 /** Custom plug glyph — the workspace's "connect your API" mark. */
 function PlugGlyph({ className }: { className?: string }) {
@@ -176,6 +180,88 @@ function ApiConfigForm({
       >
         {t('getKey')}
       </a>
+    </div>
+  );
+}
+
+function OpenRouterConfigForm() {
+  const [balance, setBalance] = useState<string>();
+  const [reading, setReading] = useState(false);
+  const t = useTranslations('AppShell.header.apiConfig');
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const endpoint = '/api/config/openrouter';
+  const failureMessage = t('openRouterFailure');
+
+  useEffect(() => {
+    let current = true;
+    void apiGet<{ configured: boolean }>(endpoint)
+      .then((state) => { if (current) setConfigured(state.configured); })
+      .catch(() => {
+        if (current) {
+          setConfigured(false);
+          toast.error(failureMessage);
+        }
+      });
+    return () => { current = false; };
+  }, [failureMessage]);
+
+  async function connect() {
+    setBusy(true);
+    const apiKey = key.trim();
+    try {
+      await apiPost<{ configured: boolean }>(endpoint, apiKey ? { apiKey } : {});
+      setConfigured(true);
+      setKey('');
+      if (apiKey) setBalance(undefined);
+      toast.success(apiKey ? t('saved') : t('openRouterVerified'));
+    } catch (error) {
+      const reason = error instanceof ApiError ? error.message : '';
+      toast.error(reason === 'invalid_key' ? t('openRouterInvalid')
+        : reason === 'rate_limited' ? t('openRouterLimit')
+        : t('openRouterFailure'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4 px-5 py-5">
+      <label htmlFor="openrouter-key" className="block text-[13px] font-medium text-white">
+        OpenRouter · {t('keyLabel')}
+      </label>
+      <input
+        id="openrouter-key"
+        type="password"
+        autoComplete="off"
+        disabled={busy || configured === null}
+        value={key}
+        onChange={(event) => setKey(event.target.value)}
+        placeholder={configured ? configuredKeyMask : t('openRouterPlaceholder')}
+        className={inputClassName}
+      />
+      <button type="button" className={saveButtonClassName}
+        disabled={busy || configured === null || (!configured && !key.trim())}
+        onClick={() => void connect()}>
+        {busy ? t('openRouterTesting') : key.trim() || !configured ? t('openRouterSave') : t('openRouterTest')}
+      </button>
+      <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer"
+        className="inline-flex text-[12px] font-semibold text-[#ff8b4d] hover:text-[#ffa26b]">
+        {t('openRouterGetKey')}
+      </a>
+      {configured && <div className="flex items-center gap-3 text-xs text-white/70">
+        <button type="button" className="text-[#ff8b4d]" disabled={reading || busy} onClick={async () => {
+          setReading(true);
+          try {
+            const result = await apiPost<{ remainingUsd: string }>('/api/config/openrouter', { action: 'balance' });
+            setBalance('USD ' + result.remainingUsd);
+          } catch { setBalance(t('gpNoBalance')); }
+          finally { setReading(false); }
+        }}>{reading ? t('catalogLoading') : t('gpBalance')}</button>
+        <span role="status">{balance}</span>
+      </div>}
+      <OpenRouterCatalog />
     </div>
   );
 }
@@ -391,8 +477,9 @@ export function WorkspaceApiConfigDialog({
 }) {
   const t = useTranslations('AppShell.header.apiConfig');
   const provider = getBeatCanvasProviderPublicConfig(providerId);
+  const { prefs } = useGenerationPreferences();
   const [saveSignal, setSaveSignal] = useState(0);
-  const [section, setSection] = useState<'provider' | 'storage'>('provider');
+  const [section, setSection] = useState<'provider' | 'openrouter' | 'storage' | 'models' | 'usage'>('provider');
   const [providerState, setProviderState] =
     useState<BeatApiConfigState | null>(null);
   const [providerStateLoaded, setProviderStateLoaded] = useState(false);
@@ -452,16 +539,17 @@ export function WorkspaceApiConfigDialog({
                 {t('title')}
               </DialogTitle>
               <DialogDescription className="text-[12px] leading-5 text-white/45">
-                {section === 'provider' ? t('description') : t('storage.intro')}
+                {section === 'usage' ? t('buIntro') : section === 'models' ? t('gpIntro') : section === 'openrouter' ? t('openRouterIntro') : section === 'provider' ? t('description') : t('storage.intro')}
               </DialogDescription>
             </DialogHeader>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 border-b border-white/[0.08] bg-black/10 p-1">
-          {(['provider', 'storage'] as const).map((item) => (
+        <div className="grid grid-cols-2 border-b border-white/[0.08] bg-black/10 p-1 sm:grid-cols-5">
+          {(['provider', 'openrouter', 'models', 'storage', 'usage'] as const).map((item) => (
             <button
               key={item}
+              aria-pressed={section === item}
               type="button"
               onClick={() => setSection(item)}
               className={`h-9 rounded-[10px] text-[13px] font-semibold transition ${
@@ -470,16 +558,16 @@ export function WorkspaceApiConfigDialog({
                   : 'text-white/40 hover:text-white/70'
               }`}
             >
-              {item === 'provider' ? t('providerTab') : t('storageTab')}
+              {item === 'usage' ? t('buUsage') : item === 'models' ? t('gpModels') : item === 'provider' ? provider.label : item === 'openrouter' ? 'OpenRouter' : t('storageTab')}
             </button>
           ))}
         </div>
 
-        {section === 'provider' ? (
+        {section === 'usage' ? <UsagePanel /> : section === 'models' ? <div className="p-5"><GenerationModelPanel /></div> : section === 'openrouter' ? <OpenRouterConfigForm /> : section === 'provider' ? (
           <ApiConfigForm
             key={`provider-${saveSignal}`}
             providerLabel={provider.label}
-            isDefault={provider.isDefault}
+            isDefault={prefs.provider === 'beatapi' && provider.isDefault}
             state={providerState}
             loaded={providerStateLoaded}
             onSaved={(nextState) => {

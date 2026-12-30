@@ -21,6 +21,8 @@ export type EffectClientResponse<T extends Record<string, unknown>> = {
 };
 
 type BaseEffectPayload = {
+  confirmed?: boolean;
+  budgetConfirmed?: boolean;
   modelId?: string;
   input?: Record<string, unknown>;
   projectId?: string;
@@ -30,6 +32,8 @@ type BaseEffectPayload = {
 };
 
 export type PrecheckResponse = {
+  charge?: import('@/core/generation-providers/openrouter/pricing').ChargeReview;
+  estimatedCostUsd?: string;
   error?: string;
   uploadIntentToken?: string;
 };
@@ -91,7 +95,7 @@ export const generateEffect = async (
   const response = await fetch('/api/effects/generate', {
     method: 'POST',
     headers: mutationHeaders,
-    body: JSON.stringify({ generation: payload.generation, generationIntentToken: payload.generationIntentToken }),
+    body: JSON.stringify({ generation: payload.generation, generationIntentToken: payload.generationIntentToken, confirmed: payload.confirmed, budgetConfirmed: payload.budgetConfirmed }),
   });
 
   return {

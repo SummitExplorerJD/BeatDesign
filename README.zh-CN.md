@@ -104,7 +104,9 @@ pnpm dev
 
 ## 让 Agent 操作 BeatDesign
 
-BeatDesign 提供 30 个本地 MCP 工具，覆盖 Skill、Project、Asset、Canvas、生成和 Editor 操作，包括发现内置 Skill 目录以及从权威时间线导出 MP4。Agent 修改会经过同一套项目服务，并显示在浏览器工作空间中。
+本分支提供可选的 [OpenRouter 适配器](./docs/OPENROUTER.md)。BeatAPI 仍是默认服务。OpenRouter 草稿需要在 Studio 或 Canvas 中审核和确认。已使用模拟响应测试，尚未验证真实费用和媒体交付。
+
+本分支提供 32 个本地 MCP 工具，覆盖 Skill、Project、Asset、Canvas、生成和 Editor 操作，包括发现内置 Skill 目录以及从权威时间线导出 MP4。Agent 修改会经过同一套项目服务，并显示在浏览器工作空间中。
 
 连接 MCP Host 后，可以直接提出这样的要求。
 
@@ -140,7 +142,7 @@ BeatDesign 提供 30 个本地 MCP 工具，覆盖 Skill、Project、Asset、Can
 - Studio、Canvas、Editor 与 MCP 共用的 Project Assets。
 - 支持图片、视频、音频、可移动图片叠层和带样式 SRT 字幕轨的非破坏式时间线编辑。
 - 使用 WebCodecs 与 Mediabunny 完成本地预览和浏览器端 H.264/AAC MP4 导出。
-- 英文、中文和日文界面。
+- 英文、中文、日文和西班牙文界面。
 - 本地 stdio 与 Streamable HTTP MCP Transport。
 
 BeatDesign 当前专注本地短视频创作。在线协作、多个命名 Timeline、高级转场、变速、波形和桌面安装包仍不属于当前版本。

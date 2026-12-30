@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { and, eq, gt, inArray, lte, sql } from 'drizzle-orm';
 
@@ -115,7 +115,12 @@ export async function getGenerationUploadIntentAdmissionState({
   };
 }
 
+export function boundIntentId(token: string, fingerprint: string) {
+  return createHash('sha256').update(JSON.stringify([token, fingerprint])).digest('hex');
+}
+
 export async function issueGenerationUploadIntent({
+  fingerprint,
   projectId,
   effectId,
   expectedUploadCount,
@@ -127,6 +132,7 @@ export async function issueGenerationUploadIntent({
   expectedUploadCount: number;
   now?: Date;
   dbClient?: DbClient;
+  fingerprint?: string;
 }) {
   const normalizedCount = normalizeExpectedUploadCount(expectedUploadCount);
   if (!projectId || !Number.isFinite(effectId) || normalizedCount === null) {
@@ -161,7 +167,8 @@ export async function issueGenerationUploadIntent({
       'Too many pending upload authorizations for this project. Finish one or wait for it to expire.'
     );
   }
-  const id = randomUUID();
+  const token = randomUUID();
+  const id = fingerprint ? boundIntentId(token, fingerprint) : token;
   await db.insert(generationUploadIntent).values({
     id,
     projectId,
@@ -174,7 +181,7 @@ export async function issueGenerationUploadIntent({
     createdAt: now,
     updatedAt: now,
   });
-  return id;
+  return token;
 }
 
 export async function claimGenerationUploadSlot({

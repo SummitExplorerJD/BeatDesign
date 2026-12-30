@@ -11,7 +11,7 @@ import { getWorkspaceEffectRegistryEntryByEffectId } from '@/core/effects/effect
 import { S3Provider } from '@/core/workspace-storage/provider/s3';
 import type { StorageConfig } from '@/core/workspace-storage/types';
 import { DEFAULT_BEATAPI_BASE_URL } from '@/core/beatcanvas/providers/provider-config';
-import { validateStorageEndpoint } from '@/core/workspace-storage/endpoint-policy';
+import { loadCustomStorageConfig } from '@/core/workspace-storage/custom-config';
 import {
   readRequestFormDataWithLimit,
   RequestBodyTooLargeError,
@@ -99,54 +99,6 @@ async function uploadToBeatApi(file: File) {
     throw new Error('BeatAPI upload response is incomplete');
   }
   return { url, key: key || id, provider: 'beatapi' as const };
-}
-
-async function loadCustomStorageConfig(): Promise<StorageConfig | null> {
-  const [
-    region,
-    endpoint,
-    accessKeyId,
-    secretAccessKey,
-    bucketName,
-    legacyVideoBucket,
-    publicUrl,
-    legacyVideoPublicUrl,
-    forcePathStyle,
-  ] = await Promise.all([
-    getConfig('R2_REGION'),
-    getConfig('R2_ENDPOINT'),
-    getConfig('R2_ACCESS_KEY_ID'),
-    getConfig('R2_SECRET_ACCESS_KEY'),
-    getConfig('R2_BUCKET_NAME'),
-    getConfig('R2_VIDEO_BUCKET_NAME'),
-    getConfig('R2_PUBLIC_URL'),
-    getConfig('R2_VIDEO_PUBLIC_URL'),
-    getConfig('R2_FORCE_PATH_STYLE'),
-  ]);
-  const resolvedBucket = bucketName || legacyVideoBucket;
-  const resolvedPublicUrl = publicUrl || legacyVideoPublicUrl;
-  if (
-    !endpoint ||
-    !accessKeyId ||
-    !secretAccessKey ||
-    !resolvedBucket ||
-    !resolvedPublicUrl
-  ) {
-    return null;
-  }
-  const endpointPolicy = validateStorageEndpoint(endpoint, {
-    allowPrivate: false,
-  });
-  if (!endpointPolicy.ok) throw new Error(endpointPolicy.message);
-  return {
-    region: region || 'auto',
-    endpoint: endpointPolicy.endpoint,
-    accessKeyId,
-    secretAccessKey,
-    bucketName: resolvedBucket,
-    publicUrl: resolvedPublicUrl,
-    forcePathStyle: forcePathStyle !== 'false',
-  };
 }
 
 async function uploadToS3Storage({

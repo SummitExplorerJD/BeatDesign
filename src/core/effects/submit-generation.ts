@@ -1,3 +1,4 @@
+import { BudgetError } from '@/core/generation-providers/openrouter/budget';
 import { createAdapter } from '@/core/adapters/adapter-factory';
 import { getEffectById } from '@/core/effects/effects';
 import { getWorkspaceEffectRegistryEntryByEffectId } from '@/core/effects/effect-registry';
@@ -7,7 +8,8 @@ import {
   resolveGenerationSubmitTransition,
   resolveProviderTaskId,
 } from '@/core/effects/generation-orchestrator';
-import { persistEffectOutputIfNeeded } from '@/core/effects/output-storage';
+import { persistEffectOutputIfNeeded, persistInlineImages } from '@/core/effects/output-storage';
+import type { PreparedProviderGeneration } from '@/core/generation-providers/contracts';
 import {
   recordGeneration,
   updateGenerationById,
@@ -45,6 +47,8 @@ export type SubmitEffectGenerationResult = {
 };
 
 export type SubmitEffectGenerationInput = {
+  budgetConfirmed?: boolean;
+  prepared?: PreparedProviderGeneration;
   effectId: number;
   input?: unknown;
   projectId?: string | null;
@@ -125,6 +129,7 @@ async function linkInputAssets(
 }
 
 export async function submitEffectGeneration({
+  prepared, budgetConfirmed,
   effectId,
   input,
   projectId,
@@ -136,17 +141,18 @@ export async function submitEffectGeneration({
   if (!Number.isFinite(effectId)) {
     return { status: 400, body: { error: 'effectId is required' } };
   }
-  const effect = await getEffectById(effectId);
-  const binding = effect
+  const effect = prepared?.effect ?? await getEffectById(effectId);
+  const binding = prepared ?? (effect
     ? getGenerationModelBindingByEffectId({
         effectId,
         providerId: effect.provider,
       })
-    : null;
+    : null);
   if (
     !effect ||
+    effect.id !== effectId ||
     !binding ||
-    (!getWorkspaceEffectRegistryEntryByEffectId(effectId, effect.provider) &&
+    (!prepared && !getWorkspaceEffectRegistryEntryByEffectId(effectId, effect.provider) &&
       binding.modelId !== VIDEO_ANALYSIS_MODEL_ID)
   ) {
     return { status: 404, body: { error: 'Model not found' } };
@@ -171,7 +177,7 @@ export async function submitEffectGeneration({
   });
   const prompt = validateGenerationPrompt(
     typeof safeInput.prompt === 'string' ? safeInput.prompt : '',
-    promptConstraints
+    prepared?.promptOptional ? { ...promptConstraints, required: false } : promptConstraints
   );
   if (!prompt.ok) {
     return {
@@ -200,6 +206,7 @@ export async function submitEffectGeneration({
       id: effect.provider,
       modelId: binding?.modelId ?? effect.model,
       upstreamModelId: effect.model,
+      ...(prepared ? { name: effect.name, type: effect.type } : {}),
       effectId,
     },
   };
@@ -254,7 +261,7 @@ export async function submitEffectGeneration({
           effectId,
         });
     if (
-      !intent &&
+      !prepared && !intent &&
       intentState?.status === 'expired' &&
       intentState.refreshableWithoutUploads
     ) {
@@ -319,11 +326,19 @@ export async function submitEffectGeneration({
     }
 
     const generationId = await recordGeneration({
+      budget: prepared ? { input: prepared.input, confirmed: budgetConfirmed === true } : undefined,
       projectId: normalizedProjectId,
       effectId,
       status: 'pending',
       input: recordedInput,
+    }).catch((error: unknown) => {
+      if (error instanceof BudgetError) return error;
+      throw error;
     });
+    if (generationId instanceof BudgetError) {
+      await failGenerationUploadIntent({ intentId: admittedIntentId });
+      return { result: { status: 409, body: { error: 'budget_blocked' } } };
+    }
     if (!generationId) {
       await failGenerationUploadIntent({ intentId: admittedIntentId });
       return {
@@ -338,9 +353,23 @@ export async function submitEffectGeneration({
   if ('result' in admission) return admission.result;
   const { generationId, intentId } = admission;
 
+  let received: unknown;
   try {
-    await linkInputAssets(generationId, adapterInput);
-    const result = await createAdapter(effect).createGeneration(adapterInput);
+    if (prepared) {
+      for (const assetId of new Set(prepared.referenceIds)) {
+        await linkGenerationAsset({ generationId, assetId, role: 'input' });
+      }
+    } else {
+      await linkInputAssets(generationId, adapterInput);
+    }
+    const result = await createAdapter(effect).createGeneration(prepared?.adapterInput ?? adapterInput);
+    if (prepared) received = result.output;
+    if (result.status === 'succeeded' && result.images?.length) {
+      result.output = {
+        ...asObject(result.output),
+        ...await persistInlineImages(result.images, generationId, normalizedProjectId, effectId, effect.provider),
+      };
+    }
     const providerError = 'error' in result ? result.error ?? null : null;
     const transition = resolveGenerationSubmitTransition({
       generationId,
@@ -366,12 +395,13 @@ export async function submitEffectGeneration({
         generationId,
       });
     }
-    await updateGenerationById({
+    const updated = await updateGenerationById({
       id: generationId,
       status: transition.publicStatus,
       output,
       error: transition.error,
     });
+    if (prepared && !updated) throw new Error('storage_failed');
     if (transition.publicStatus === 'pending' || transition.publicStatus === 'processing') {
       startBackendPollingForGeneration({ wmTaskId: generationId, effectId });
     }
@@ -386,9 +416,9 @@ export async function submitEffectGeneration({
       },
     };
   } catch (cause) {
-    const message = cause instanceof Error ? cause.message : 'Generation failed';
+    const message = prepared ? 'submission_uncertain' : cause instanceof Error ? cause.message : 'Generation failed';
     await failGenerationUploadIntent({ intentId });
-    await updateGenerationById({ id: generationId, status: 'failed', error: message });
+    await updateGenerationById({ id: generationId, status: 'failed', error: message, output: received });
     return { status: 500, body: { error: message } };
   }
 }

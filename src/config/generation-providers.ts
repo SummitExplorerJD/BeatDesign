@@ -1,4 +1,5 @@
 import type { GenerationProviderRegistrar } from '@/core/generation-providers/contracts';
+import { openRouterProvider } from '@/core/generation-providers/openrouter-provider';
 
 /**
  * Source-level extension point for open-source forks.
@@ -10,5 +11,7 @@ import type { GenerationProviderRegistrar } from '@/core/generation-providers/co
 export const ACTIVE_GENERATION_PROVIDER_ID = 'beatapi';
 
 export function registerProjectGenerationProviders(
-  _register: GenerationProviderRegistrar
-) {}
+  register: GenerationProviderRegistrar
+) {
+  register(openRouterProvider);
+}

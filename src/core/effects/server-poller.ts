@@ -1,4 +1,4 @@
-import { asc, inArray } from 'drizzle-orm';
+import { and, asc, inArray, isNotNull, lt, ne } from 'drizzle-orm';
 import { generationHistory } from '@/config/db/schema';
 import { syncGeneration } from '@/core/effects/generation-sync';
 import { EFFECTS_POLL_INTERVAL_MS } from '@/core/effects/runtime-config';
@@ -40,26 +40,50 @@ export async function runDueGenerationStatusPasses({ limit = 25 } = {}) {
   return result;
 }
 
+export async function resumeVideoPolling() {
+  const db = await getDb();
+  const rows = await db.select({ id: generationHistory.id, effectId: generationHistory.effectId,
+    input: generationHistory.input }).from(generationHistory).where(and(
+    inArray(generationHistory.status, ['pending', 'processing']),
+    isNotNull(generationHistory.providerTaskId), lt(generationHistory.effectId, 0),
+    ne(generationHistory.lifecyclePhase, 'tracking_paused')
+  ));
+  for (const row of rows) {
+    const identity = (row.input as { _provider?: { id?: string; type?: number } })?._provider;
+    if (identity?.id === 'openrouter' && identity.type === 1) {
+      startBackendPollingForGeneration({ wmTaskId: row.id, effectId: row.effectId, resume: true });
+    }
+  }
+}
+
 export function startBackendPollingForGeneration({
   wmTaskId,
   effectId,
+  resume = false,
 }: {
   wmTaskId: string;
   effectId: number;
+  resume?: boolean;
 }) {
   if (activePollers.has(wmTaskId)) return;
   activePollers.add(wmTaskId);
   const poll = async () => {
     try {
       const result = await syncGeneration({ wmTaskId, effectId });
-      if (!result.ok || result.generation.status === 'succeeded' || result.generation.status === 'failed') {
+      if (!result.ok || result.generation.lifecyclePhase === 'tracking_paused' ||
+        result.generation.status === 'succeeded' || result.generation.status === 'failed') {
         activePollers.delete(wmTaskId);
         return;
       }
     } catch (cause) {
-      console.error('generation poll error:', cause);
+      if (effectId >= 0) console.error('generation poll error:', cause);
     }
-    setTimeout(poll, EFFECTS_POLL_INTERVAL_MS);
+    schedule(interval);
   };
-  setTimeout(poll, EFFECTS_POLL_INTERVAL_MS);
+  const interval = effectId < 0 ? 30_000 : EFFECTS_POLL_INTERVAL_MS;
+  function schedule(ms: number) {
+    const timer = setTimeout(poll, ms);
+    if (effectId < 0) timer.unref?.();
+  }
+  schedule(resume ? 0 : interval);
 }
