@@ -9,6 +9,8 @@ type Kind = 'image' | 'video';
 type Draft = { modelId: string; prompt: string };
 type CanvasForms = Partial<Record<Kind, Draft & {
   restore: (draft: Draft) => void;
+  prepare: (operation: 'generate' | 'edit' | 'upscale') => Draft;
+  connect: (ids: string[]) => void;
   busy: boolean;
 }>> & { edit?: (draft: Draft) => void };
 type Selection = {

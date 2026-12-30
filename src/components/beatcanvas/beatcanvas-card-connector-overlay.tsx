@@ -306,6 +306,7 @@ export function CardConnectorOverlay() {
       connectors.push(
         <div
           key={connectorKey}
+          data-canvas-port={side}
           style={{
             position: 'absolute',
             left: pos.x - size / 2,
@@ -409,9 +410,9 @@ export function CardConnectorOverlay() {
           ref={menuRef}
           className="pointer-events-auto absolute overflow-hidden rounded-[var(--beat-radius-sm)] border border-white/10 bg-[var(--beat-surface-2)]/95 p-1.5 shadow-[0_24px_64px_rgba(0,0,0,0.55)] backdrop-blur-xl"
           style={{
-            left: menuLeft,
-            top: menuTop,
-            width: MENU_WIDTH,
+            left: `clamp(12px, ${menuLeft}px, 100% - ${MENU_WIDTH + 12}px)`,
+            top: `clamp(12px, ${menuTop}px, 100% - 68px)`,
+            width: `min(${MENU_WIDTH}px, 100% - 24px)`,
           }}
           onPointerDown={(event) => event.stopPropagation()}
         >

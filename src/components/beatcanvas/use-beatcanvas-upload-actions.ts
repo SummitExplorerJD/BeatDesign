@@ -1,6 +1,7 @@
 import {
   detectUploadedMediaType,
   validateUploadedImageFile,
+  validateUploadedAudioFile,
   validateUploadedVideoFile,
 } from '@/core/effects/validation';
 import type { WorkspaceModelOption } from '@/core/effects/workspace-models';
@@ -209,7 +210,9 @@ export function useBeatCanvasUploadActions({
   focusShapes: (shapeIds: string[]) => void;
   handleSelectShape: (shapeId: string | null) => void;
   insertAssetCard: (input: {
-    type: UploadIntent;
+    type: UploadIntent | 'audio';
+    audioRole?: 'music';
+    durationSec?: number | null;
     url: string;
     name: string;
     kind: 'asset';
@@ -347,7 +350,7 @@ export function useBeatCanvasUploadActions({
 
   function resolveUploadMediaMetadata(
     objectUrl: string,
-    intent: UploadIntent
+    intent: UploadIntent | 'audio'
   ): Promise<UploadMediaMetadata> {
     if (intent === 'image') {
       return new Promise((resolve) => {
@@ -394,8 +397,7 @@ export function useBeatCanvasUploadActions({
             : request.intent;
         return {
           file,
-          // Audio enters through the dedicated editor track flow for now.
-          intent: detectedType === 'audio' ? null : detectedType,
+          intent: detectedType,
         };
       });
 
@@ -410,6 +412,16 @@ export function useBeatCanvasUploadActions({
           return;
         }
 
+        if (upload.intent === 'audio') {
+          if (!validateUploadedAudioFile(upload.file).ok) {
+            const message = studioT('nodeActions.audioInvalid');
+            setErrorMessage(message);
+            setUploadIntent(null);
+            toast.error(message);
+            return;
+          }
+          continue;
+        }
         const validation =
           upload.intent === 'image'
             ? validateUploadedImageFile(upload.file)
@@ -463,6 +475,7 @@ export function useBeatCanvasUploadActions({
             name: persistedAsset.filename,
             kind: 'asset',
             assetId: persistedAsset.id,
+            ...(intent === 'audio' ? { audioRole: 'music' as const } : {}),
             anchorCardIds:
               request.mode === 'reference' ? [request.draftId] : undefined,
             placementSide: request.mode === 'reference' ? 'left' : 'right',

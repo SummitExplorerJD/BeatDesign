@@ -1,6 +1,8 @@
 import type { RecentAsset } from '@/core/workspace-lib/app/workspace-client-api';
 import { useTranslations } from '@/core/workspace-lib/shims/next-intl';
-import { Clock3, ImagePlus, Plus } from 'lucide-react';
+import { Menu } from '@base-ui/react/menu';
+import { Clock3, ImagePlus, Plus, Film, ImageIcon, Pencil, Video, Scissors, ScanSearch, Maximize2, ListVideo, Upload, SkipForward } from 'lucide-react';
+import { useWorkspaceComposer } from '@/components/app/workspace-composer';
 import {
   Suspense,
   lazy,
@@ -20,11 +22,17 @@ const HistoryPanel = lazy(() =>
   }))
 );
 
+export type NodeAction = 'generateImage' | 'generateVideo' | 'editImage' | 'editVideo' | 'upscaleVideo' | 'analyzeVideo';
+
 export type BeatCanvasSidebarProps = {
   projectId?: string | null;
   disabled?: boolean;
   onUploadMedia: () => void;
-  onCreateImageDraft: () => void;
+  onCreateDraft: (action: NodeAction) => void;
+  onTimeline: () => void;
+  onContinue: () => void;
+  canTimeline: boolean;
+  canContinue: boolean;
   onInsertHistoryAsset: (
     asset: RecentAsset & { mediaType: 'image' | 'video' | 'audio' }
   ) => void;
@@ -35,7 +43,7 @@ export default function BeatCanvasSidebar({
   projectId,
   disabled = false,
   onUploadMedia,
-  onCreateImageDraft,
+  onCreateDraft, onTimeline, onContinue, canTimeline, canContinue,
   onInsertHistoryAsset,
   uploadIntent,
 }: BeatCanvasSidebarProps) {
@@ -50,23 +58,53 @@ export default function BeatCanvasSidebar({
     setActivePanel(null);
   }, []);
 
-  const handleCreateGenerationNode = useCallback(() => {
-    setActivePanel(null);
-    onCreateImageDraft();
-  }, [onCreateImageDraft]);
+  const { provider } = useWorkspaceComposer();
+  const label = useTranslations('AppShell.studio.nodeActions');
+  const router = provider === 'openrouter';
+  const items = [
+    ['generateImage', ImageIcon, () => onCreateDraft('generateImage')],
+    ['generateVideo', Video, () => onCreateDraft('generateVideo')],
+    ['analyzeVideo', ScanSearch, () => onCreateDraft('analyzeVideo'), router && 'needsBeat'],
+    ['editImage', Pencil, () => onCreateDraft('editImage')],
+    ['editVideo', Scissors, () => onCreateDraft('editVideo'), !router && 'needsRouter'],
+    ['upscaleVideo', Maximize2, () => onCreateDraft('upscaleVideo'), !router && 'needsRouter'],
+    ['continueShot', SkipForward, onContinue, !canContinue && 'needsVideo'],
+    ['importMedia', Upload, onUploadMedia],
+    ['history', Film, () => setActivePanel('history')],
+    ['timeline', ListVideo, onTimeline, !canTimeline && 'needsMedia'],
+  ] as const;
 
   return (
     <>
       <div
         className="pointer-events-auto absolute left-4 top-[39%] z-50 flex w-[54px] -translate-y-1/2 flex-col items-center gap-1 rounded-[var(--beat-radius-sm)] border border-white/[0.13] bg-[var(--beatcanvas-panel)] px-1.5 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.055),0_24px_56px_rgba(0,0,0,0.48)] backdrop-blur-2xl before:pointer-events-none before:absolute before:inset-x-3 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-white/20 before:to-transparent"
       >
-        <ToolBtn
-          icon={<Plus size={18} />}
-          title={t('toolbar.generationNode')}
-          active={false}
-          disabled={disabled}
-          onClick={handleCreateGenerationNode}
-        />
+        <Menu.Root modal={false} onOpenChange={open => { if (open) handleClosePanel(); }}>
+          <Menu.Trigger title={t('toolbar.generationNode')} aria-label={t('toolbar.generationNode')}
+            disabled={disabled || !provider}
+            className="flex size-10 items-center justify-center rounded-xl text-[var(--beat-text-2)] hover:bg-white/10 focus-visible:outline-[#ff7a33] data-[popup-open]:bg-white/10 disabled:opacity-50">
+            <Plus size={18} />
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner side="right" align="start" sideOffset={10} collisionPadding={10} className="beat-product-shell pointer-events-auto z-[100]">
+              <Menu.Popup className="max-h-[var(--available-height)] w-64 max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-white/15 bg-[#17181b] p-1.5 text-white shadow-2xl outline-none">
+                {items.map(([name, Icon, run, reason]) => (
+                  <div key={name}>
+                    {(name === 'generateImage' || name === 'editImage' || name === 'importMedia') &&
+                      <div className="px-3 pb-1 pt-2 text-xs font-medium text-white/55">
+                        {label(name === 'generateImage' ? 'createGroup' : name === 'editImage' ? 'editGroup' : 'assetsGroup')}
+                      </div>}
+                    <Menu.Item disabled={!!reason} onClick={run}
+                      className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-[13px] outline-none data-[highlighted]:bg-white/10 data-[disabled]:cursor-default data-[disabled]:text-white/50">
+                      <Icon size={16} aria-hidden />
+                      <span>{label(name)}{reason && <span className="block text-xs">{label(reason)}</span>}</span>
+                    </Menu.Item>
+                  </div>
+                ))}
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
         <ToolBtn
           icon={<ImagePlus size={17} />}
           title={t('toolbar.uploadNode')}

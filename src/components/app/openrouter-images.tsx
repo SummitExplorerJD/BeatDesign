@@ -31,6 +31,7 @@ const primary = 'rounded-xl bg-[#ff7a33] px-4 py-2.5 font-semibold text-black ho
 
 export function OpenRouterImages({ projectId, canvas }: { projectId: string; canvas: boolean }) {
   const t = useTranslations('AppShell.header.apiConfig');
+  const nodeT = useTranslations('AppShell.studio.nodeActions');
   const client = useQueryClient();
   const workspace = useWorkspaceComposer();
   const inline = workspace.provider === 'openrouter' && workspace.kind === 'image';
@@ -63,9 +64,23 @@ export function OpenRouterImages({ projectId, canvas }: { projectId: string; can
     setReview(undefined); setResults([]); setError('');
   }
   const initialized = useRef(false);
+  const [editing, setEditing] = useState(false);
   useCanvasForm('image', canvas, {
     modelId: prefix + modelId, prompt, busy,
+    prepare: operation => {
+      const id = initialized.current ? prefix + modelId : prefs.defaults.openrouter.image ?? prefix + openRouterDefaults.image;
+      if (!initialized.current) selectImage(id, false);
+      initialized.current = true;
+      setEditing(operation === 'edit');
+      setError(''); setReview(undefined); setResults([]);
+      return { modelId: id, prompt };
+    },
+    connect: ids => {
+      setReview(undefined); setError(''); setIds(ids);
+      void client.invalidateQueries({ queryKey: recentAssetsKeys.lists(projectId) });
+    },
     restore: draft => {
+      setEditing(false);
       initialized.current = true;
       selectImage(draft.modelId, false);
       setPrompt(draft.prompt);
@@ -132,7 +147,7 @@ export function OpenRouterImages({ projectId, canvas }: { projectId: string; can
     try { validateImageOptions(model, endpoint, options, limits.min); }
     catch { incompatible = true; }
   }
-  const ready = !!model && !!endpoint && !outdated && !incompatible && !!prompt.trim() && !!limits &&
+  const ready = (!editing || ids.length > 0) && !!model && !!endpoint && !outdated && !incompatible && !!prompt.trim() && !!limits &&
     ids.length >= limits.min && ids.length <= limits.max && ids.every(id => images.some(a => a.id === id));
 
   const message = (reason?: string) => {
@@ -244,7 +259,10 @@ export function OpenRouterImages({ projectId, canvas }: { projectId: string; can
           <label className="block">{t('orPrompt')}
             <textarea className={field} maxLength={5000} rows={inline ? 2 : 3} value={prompt} onChange={e => setPrompt(e.target.value)} />
           </label>
-          <details open={!inline || !!review || incompatible} className="space-y-3">
+          {editing && !ids.length && <p className="text-amber-200">{nodeT('imageRequired')}</p>}
+          {limits && (ids.length > limits.max || (!assets.isFetching && ids.some(id => !images.some(a => a.id === id)))) &&
+            <p role="alert" className="text-amber-200">{nodeT('invalidReference')}</p>}
+          <details open={!inline || !!review || incompatible || editing || !!ids.length} className="space-y-3">
             <summary className="cursor-pointer text-white/80">{t('orSettings')} · {ids.length}</summary>
           {(!!limits?.max || !!ids.length) && <>
             <div className="flex items-center justify-between">

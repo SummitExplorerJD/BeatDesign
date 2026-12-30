@@ -123,6 +123,7 @@ test('undo and redo persist an explicitly empty Canvas across reload', async ({ 
   await expect(createNode).toBeDisabled();
   releaseEditor();
   await createNode.click();
+  await page.getByRole('menuitem', { name: 'Generate image', exact: true }).click();
   const cards = async () => (await (await request.get(`/api/app/projects/${id}/snapshot`)).json()).document.cards;
   await expect.poll(async () => (await cards()).length).toBe(1);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
