@@ -14,7 +14,24 @@ BeatAPI remains the initial provider. Its native tools, analysis and AI redo ret
 
 Use the chevron at the top right of the composer to minimize it without losing your draft. Expand it again from the compact bar. In Canvas, the bar sits above the zoom controls.
 
-In Canvas, **+** creates a generation node for the current image or video model and opens the composer. The node stores the prompt and model. Selecting a different saved node restores those fields. Check the endpoint, settings and references again before reviewing a request. Creating a node does not submit a job.
+### Canvas nodes
+
+Open **+** to choose a task. Both the sidebar and the floating Image / Video menu use the active provider for new drafts. Creating a node is local. Check the endpoint and inputs before reviewing a request.
+
+![Canvas node menu with OpenRouter selected](images/canvas-node-menu.png)
+
+| Action | What to select |
+| --- | --- |
+| Generate image or video | Start with an empty selection or select compatible local assets. |
+| Edit image | Choose an image, then an image endpoint with reference support. |
+| Edit or upscale video | Use OpenRouter and one compatible project MP4. |
+| Analyze video | Use BeatAPI with a video reference. |
+| Continue from last frame | Select one video. Canvas saves its last frame as a local image and connects it to a new video draft. |
+| Import | Choose local images, videos or audio. Music, speech and effects share the audio asset type. |
+| Results and versions | Reinsert existing project assets. Generation outputs come from actual jobs. |
+| Add to timeline | Select video or audio to add clips to the project timeline and create or update its Canvas node. |
+
+Drag the output port of an asset onto the left half of a generation node, or release it on empty space and choose Image or Video. A generation used as input needs a concrete output. Selecting a saved OpenRouter draft restores its model, prompt and linked references. Check the provider-specific settings before submitting. The graph does not execute automatically.
 
 | Studio with a simulated endpoint | Canvas with the composer minimized |
 | --- | --- |

@@ -78,7 +78,9 @@ import {
   isDownloadableCanvasCard,
   resolveBatchCanvasCardSelection,
 } from './beatcanvas-media-preview';
-import BeatCanvasSidebar from './beatcanvas-sidebar';
+import BeatCanvasSidebar, { type NodeAction } from './beatcanvas-sidebar';
+import { parseLocalProjectAssetUrl } from '@/core/projects/local-project-asset-url';
+import { openRouterDefaults } from '@/config/openrouter-defaults';
 import { BeatCanvasLoading } from './beatcanvas-loading';
 
 /**
@@ -222,7 +224,7 @@ export function BeatCanvasShell({
     initialModelId,
     imageModels,
   });
-  const { provider, choose, forms, kind } = useWorkspaceComposer();
+  const { provider, choose, forms } = useWorkspaceComposer();
   const { prefs } = useGenerationPreferences();
   const initialImageModel = getSelectableModel(
     imageModels,
@@ -460,7 +462,6 @@ export function BeatCanvasShell({
   }, [uploadFiles]);
 
   const {
-    handleCreatePromptDraft: createBeatDraft,
     handleDraftAnalysisDepthChange,
     handleDraftAspectRatioChange,
     handleDraftBackgroundSourceChange,
@@ -488,21 +489,76 @@ export function BeatCanvasShell({
   });
 
   const newRouterNode = useRef<string | null>(null);
-  const handleCreatePromptDraft = useCallback((type: Parameters<typeof createBeatDraft>[0]) => {
-    if (provider === 'beatapi') return createBeatDraft(type);
-    if (provider !== 'openrouter') return;
-    const media = type === 'video' ? 'video' : 'image';
-    const form = forms.current[media];
-    if (!form || form.busy) return;
-    choose(provider, media);
-    const source = selectedCanvasCardIds.length === 1
-      ? canvasCardsRef.current[selectedCanvasCardIds[0]] : undefined;
-    newRouterNode.current = createDraftCard({
-      taskType: media, prompt: form.prompt, routerModelId: form.modelId,
-      referenceCardIds: source && source.kind !== 'generation' ? [source.id] : [],
-    });
-  }, [provider, forms, choose, createBeatDraft, selectedCanvasCardIds, canvasCardsRef, createDraftCard]);
+  const getReference = useCallback((id: string) => {
+    const cards = canvasCardsRef.current;
+    const card = resolveConcreteCanvasMediaCard({ cards, card: cards[id] });
+    if (!card || card.type === 'timeline' || !card.url) return null;
+    const local = parseLocalProjectAssetUrl(card.url);
+    if (local && local.projectId !== projectId) return null;
+    const assetId = card.assetId || local?.assetId;
+    return assetId ? { id: card.id, type: card.type, assetId } : null;
+  }, [canvasCardsRef, projectId]);
 
+  const createNode = useCallback((action: NodeAction, sourceIds: string[], pagePoint?: { x: number; y: number }) => {
+    if (!provider) return;
+    const media = action === 'generateImage' || action === 'editImage' ? 'image' : 'video';
+    const analysis = action === 'analyzeVideo';
+    const transform = action === 'editVideo' || action === 'upscaleVideo';
+    if ((analysis && provider !== 'beatapi') || (transform && provider !== 'openrouter')) return;
+    const references = sourceIds.map(getReference).filter(ref => ref !== null);
+    if (references.length !== sourceIds.length) {
+      toast.error(studioT('nodeActions.missingReference'));
+      return;
+    }
+    if (references.some(ref =>
+      (media === 'image' && ref.type !== 'image') ||
+      ((transform || analysis) && ref.type !== 'video')) ||
+      ((transform || analysis) && references.length > 1)) {
+      toast.error(studioT('nodeActions.invalidReference'));
+      return;
+    }
+    const referenceCardIds = [...new Set(references.map(ref => ref.id))];
+    const placement = { placementPoint: pagePoint, referenceCardIds, taskType: media } as const;
+    if (provider === 'beatapi') {
+      const model = media === 'image' ? initialImageModel : initialVideoModel;
+      if (referenceCardIds.some(id => !canUseCanvasCardAsGenerationReference({
+        sourceCard: canvasCardsRef.current[id], targetType: media, targetModel: model,
+        targetGenerationMode: analysis ? 'analysis' : media,
+      }))) {
+        toast.error(studioT('nodeActions.invalidReference'));
+        return;
+      }
+      if (action === 'editImage' && !referenceCardIds.length) toast.info(studioT('nodeActions.imageRequired'));
+      const id = createDraftCard({ ...placement, prompt: '' });
+      if (id && analysis) handleDraftTaskTypeChange(id, 'analysis');
+      return id;
+    }
+    const form = forms.current[media];
+    if (!form || form.busy) {
+      toast.info(studioT('nodeActions.busy'));
+      return;
+    }
+    const operation = action === 'upscaleVideo' ? 'upscale' : action === 'editImage' || action === 'editVideo' ? 'edit' : 'generate';
+    const draft = form.prepare(operation);
+    choose(provider, media);
+    const id = createDraftCard({ ...placement, prompt: draft.prompt, routerModelId: draft.modelId });
+    newRouterNode.current = id;
+    return id;
+  }, [provider, getReference, forms, choose, createDraftCard, initialImageModel, initialVideoModel,
+    handleDraftTaskTypeChange, canvasCardsRef, studioT]);
+
+  const createFromSelection = useCallback((action: NodeAction) => {
+    const sources = selectedCanvasCardIds.filter(id => {
+      const card = canvasCardsRef.current[id];
+      return card && (card.kind !== 'generation' || getReference(id));
+    });
+    createNode(action, sources);
+  }, [createNode, selectedCanvasCardIds, canvasCardsRef, getReference]);
+  const handleCreatePromptDraft = useCallback((type: CanvasCardMediaType) => {
+    createFromSelection(type === 'video' ? 'generateVideo' : 'generateImage');
+  }, [createFromSelection]);
+
+  const lastLinks = useRef<Partial<Record<CanvasCardMediaType, { id: string; ids: string[] }>>>({});
   const selectedId = selectedCanvasCardIds.length === 1 ? selectedCanvasCardIds[0] : null;
   useEffect(() => {
     if (!selectedId || provider !== 'openrouter') return;
@@ -520,8 +576,26 @@ export function BeatCanvasShell({
         updateDraftCard(selectedId, { modelId, prompt });
       }
     };
-    return () => { delete forms.current.edit; };
+    return () => {
+      delete forms.current.edit;
+      // Reselecting a node restores a fresh form, even if its edges have not changed.
+      const links = lastLinks.current[card.type];
+      if (links) links.id = '';
+    };
   }, [selectedId, provider, forms, canvasCardsRef, choose, updateDraftCard]);
+
+  const selectedNode = selectedId ? canvasCards[selectedId] : null;
+  const routerNode = provider === 'openrouter' && selectedNode?.kind === 'generation' &&
+    selectedNode.modelId.startsWith('openrouter:') ? selectedNode : null;
+  useEffect(() => {
+    if (!routerNode) return;
+    const previous = lastLinks.current[routerNode.type];
+    const ids = [...new Set(routerNode.referenceCardIds.map(id => getReference(id)?.assetId ?? ''))];
+    if (previous?.id === routerNode.id && previous.ids.length === ids.length &&
+        ids.every((value, i) => value === previous.ids[i])) return;
+    lastLinks.current[routerNode.type] = { id: routerNode.id, ids };
+    if (ids.length || previous?.ids.length) forms.current[routerNode.type]?.connect(ids);
+  }, [forms, routerNode, getReference, canvasCards]);
 
   const {
     handleGenerateDraft,
@@ -545,60 +619,14 @@ export function BeatCanvasShell({
     });
 
   const handleCreateGenerationFromConnector = useCallback(
-    ({
-      sourceCardId,
-      taskType,
-      pagePoint,
-    }: {
-      sourceCardId: string;
-      taskType: CanvasCardMediaType;
-      pagePoint: { x: number; y: number };
-    }) => {
-      const sourceCard = canvasCardsRef.current[sourceCardId];
-      if (!sourceCard) {
-        return;
-      }
-
-      const models = taskType === 'image' ? imageModels : videoModels;
-      const targetModel = getSelectableModel(models, null);
-      if (
-        !canUseCanvasCardAsGenerationReference({
-          sourceCard,
-          targetType: taskType,
-          targetModel,
-        })
-      ) {
-        return;
-      }
-
-      createDraftCard({
-        taskType,
-        prompt: '',
-        referenceCardIds: [sourceCardId],
-        anchorCardIds: [sourceCardId],
-        placementPoint: pagePoint,
-      });
-    },
-    [canvasCardsRef, createDraftCard, imageModels, videoModels]
+    ({ sourceCardId, taskType, pagePoint }: Parameters<BeatCanvasFrontLayerValue['onCreateGenerationFromConnector']>[0]) => {
+      createNode(taskType === 'image' ? 'generateImage' : 'generateVideo', [sourceCardId], pagePoint);
+    }, [createNode]
   );
-
   const handleCreateGenerationAtPoint = useCallback(
-    ({
-      taskType,
-      pagePoint,
-    }: {
-      taskType: CanvasCardMediaType;
-      pagePoint: { x: number; y: number };
-    }) => {
-      createDraftCard({
-        taskType,
-        prompt: '',
-        referenceCardIds: [],
-        placementPoint: pagePoint,
-        connectReferences: false,
-      });
-    },
-    [createDraftCard]
+    ({ taskType, pagePoint }: Parameters<BeatCanvasFrontLayerValue['onCreateGenerationAtPoint']>[0]) => {
+      createNode(taskType === 'image' ? 'generateImage' : 'generateVideo', [], pagePoint);
+    }, [createNode]
   );
 
   const handleAttachCanvasReference = useCallback(
@@ -609,6 +637,28 @@ export function BeatCanvasShell({
         return;
       }
 
+      if (draftCard.modelId.startsWith('openrouter:')) {
+        const ref = getReference(sourceCardId);
+        const singleVideo = [openRouterDefaults.videoEdit, openRouterDefaults.videoUpscale]
+          .some(model => draftCard.modelId === 'openrouter:video:' + model);
+        if (!ref || ref.id === draftId || (draftCard.type === 'image' && ref.type !== 'image') ||
+            (singleVideo && (ref.type !== 'video' || draftCard.referenceCardIds.length > 0))) {
+          toast.error(studioT('nodeActions.invalidReference'));
+          return;
+        }
+        if (draftCard.referenceCardIds.includes(ref.id)) return;
+        if (forms.current[draftCard.type]?.busy) {
+          toast.info(studioT('nodeActions.busy'));
+          return;
+        }
+        createConnectorBetweenCards(ref.id, draftId, { recordHistory: true });
+        updateDraftCard(draftId, { referenceCardIds: [...draftCard.referenceCardIds, ref.id] });
+        if (provider === 'openrouter') {
+          handleSelectShape(draftId);
+          choose(provider, draftCard.type);
+        }
+        return;
+      }
       if (
         draftCard.generationMode === 'analysis' &&
         !draftCard.referenceCardIds?.includes(sourceCardId) &&
@@ -643,6 +693,7 @@ export function BeatCanvasShell({
     [
       canvasCardsRef,
       createConnectorBetweenCards,
+      getReference, studioT, forms, choose, provider, handleSelectShape,
       imageModels,
       updateDraftCard,
       videoModels,
@@ -809,8 +860,7 @@ export function BeatCanvasShell({
       onUndoCanvas: handleUndoCanvas,
       onRedoCanvas: handleRedoCanvas,
       onCreateImageDraft: () => handleCreatePromptDraft('image'),
-      onUploadImage: () =>
-        openUploadPicker({ intent: 'image', mode: 'global' }),
+      onUploadImage: openMediaUploadPicker,
       onCreateGenerationFromConnector: handleCreateGenerationFromConnector,
       onCreateGenerationAtPoint: handleCreateGenerationAtPoint,
       onSelectedShapeIdsChange: handleSelectedShapeIdsChange,
@@ -869,6 +919,7 @@ export function BeatCanvasShell({
       handleSelectedCanvasCardIdsChange,
       metadataMap,
       imageModels,
+      openMediaUploadPicker,
       openUploadPicker,
       selectedShapeIds,
       selectedCanvasCardIds,
@@ -1138,13 +1189,7 @@ export function BeatCanvasShell({
         if (!tailFrameCardId) {
           throw new Error(projectAssetsT('tailFrameInsertFailed'));
         }
-        const nextDraftId = createDraftCard({
-          taskType: 'video',
-          prompt: '',
-          referenceCardIds: [tailFrameCardId],
-          anchorCardIds: [tailFrameCardId],
-          placementSide: 'right',
-        });
+        const nextDraftId = createNode('generateVideo', [tailFrameCardId]);
         if (!nextDraftId) {
           throw new Error(projectAssetsT('continuationInsertFailed'));
         }
@@ -1165,7 +1210,7 @@ export function BeatCanvasShell({
     })();
   }, [
     continuationSelection,
-    createDraftCard,
+    createNode,
     insertAssetCard,
     isContinuingVideo,
     projectAssetsT,
@@ -1475,56 +1520,13 @@ export function BeatCanvasShell({
     const handleConnect = (e: Event) => {
       const { sourceCardId, targetCardId } = (e as CustomEvent).detail;
       if (sourceCardId && targetCardId && sourceCardId !== targetCardId) {
-        const sourceCard = canvasCardsRef.current[sourceCardId];
-        const targetCard = canvasCardsRef.current[targetCardId];
-        if (!sourceCard || targetCard?.kind !== 'generation') {
-          return;
-        }
-
-        if (
-          targetCard.generationMode === 'analysis' &&
-          !targetCard.referenceCardIds?.includes(sourceCardId) &&
-          (targetCard.referenceCardIds?.length ?? 0) >= 1
-        ) {
-          return;
-        }
-
-        const models = targetCard.type === 'image' ? imageModels : videoModels;
-        const targetModel = getSelectableModel(models, targetCard.modelId);
-        if (
-          !canUseCanvasCardAsGenerationReference({
-          sourceCard,
-          targetType: targetCard.type,
-          targetModel,
-          targetGenerationMode: targetCard.generationMode,
-        })
-        ) {
-          return;
-        }
-
-        createConnectorBetweenCards(sourceCardId, targetCardId, {
-          recordHistory: true,
-        });
-        updateDraftCard(targetCardId, {
-          referenceCardIds: [
-            ...new Set([
-              ...(targetCard.referenceCardIds ?? []),
-              sourceCardId,
-            ]),
-          ],
-        });
+        handleAttachCanvasReference(targetCardId, sourceCardId);
       }
     };
     window.addEventListener('beatcanvas:connect-cards', handleConnect);
     return () =>
       window.removeEventListener('beatcanvas:connect-cards', handleConnect);
-  }, [
-    createConnectorBetweenCards,
-    canvasCardsRef,
-    imageModels,
-    updateDraftCard,
-    videoModels,
-  ]);
+  }, [handleAttachCanvasReference]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -1683,7 +1685,7 @@ export function BeatCanvasShell({
       <input
         ref={mediaFileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov"
+        accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/wav,audio/mp4,audio/aac,audio/ogg,.mp3,.wav,.m4a,.aac,.ogg,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov"
         multiple
         className="pointer-events-none absolute -left-[9999px] top-0 h-px w-px opacity-0"
         onChange={handleMediaUpload}
@@ -1726,7 +1728,11 @@ export function BeatCanvasShell({
             projectId={projectId}
             disabled={!isWorkspaceReady}
             onUploadMedia={openMediaUploadPicker}
-            onCreateImageDraft={() => handleCreatePromptDraft(provider === 'openrouter' ? kind : 'image')}
+            onCreateDraft={createFromSelection}
+            onTimeline={handleAddSelectionToTimeline}
+            onContinue={handleContinueFromTailFrame}
+            canTimeline={canAddSelectionToTimeline && !isAddingSelectionToTimeline}
+            canContinue={Boolean(continuationSelection && !isContinuingVideo)}
             onInsertHistoryAsset={(asset) =>
               insertProjectAsset({ ...asset, projectId })
             }

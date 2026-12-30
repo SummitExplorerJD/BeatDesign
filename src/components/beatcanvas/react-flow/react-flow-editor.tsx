@@ -828,6 +828,7 @@ function BeatCanvasReactFlowCanvas({
           panOnScroll
           zoomOnScroll
           zoomOnPinch
+          zoomOnDoubleClick={false}
           nodesDraggable={interactionMode === 'select'}
           nodesConnectable={false}
           onlyRenderVisibleElements

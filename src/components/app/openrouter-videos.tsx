@@ -30,6 +30,7 @@ function getOperation(id: string) {
 
 export function OpenRouterVideos({ projectId, canvas }: { projectId: string; canvas: boolean }) {
   const t = useTranslations('AppShell.header.apiConfig');
+  const nodeT = useTranslations('AppShell.studio.nodeActions');
   const client = useQueryClient();
   const workspace = useWorkspaceComposer();
   const inline = workspace.provider === 'openrouter' && workspace.kind === 'video';
@@ -67,6 +68,19 @@ export function OpenRouterVideos({ projectId, canvas }: { projectId: string; can
   const initialized = useRef(false);
   useCanvasForm('video', canvas, {
     modelId: prefix + modelId, prompt, busy,
+    prepare: operation => {
+      const key = operation === 'generate' ? 'video' : operation === 'edit' ? 'videoEdit' : 'videoUpscale';
+      const preserve = initialized.current && getOperation(modelId) === operation;
+      const id = preserve ? prefix + modelId : prefs.defaults.openrouter[key] ?? prefix + operations[operation];
+      const nextPrompt = getOperation(modelId) === operation ? prompt : drafts.current.get(id.slice(prefix.length))?.prompt ?? '';
+      initialized.current = true;
+      selectVideo(id, preserve);
+      return { modelId: id, prompt: nextPrompt };
+    },
+    connect: ids => {
+      setReview(undefined); setError(''); setFrames({}); setIds(ids);
+      void client.invalidateQueries({ queryKey: recentAssetsKeys.lists(projectId) });
+    },
     restore: draft => {
       initialized.current = true;
       setModelId(draft.modelId.slice(prefix.length));
@@ -153,8 +167,9 @@ export function OpenRouterVideos({ projectId, canvas }: { projectId: string; can
     ...values,
     ...(!upscale ? { frames: positions } : {}),
   };
+  const validSource = selected.length === 1 && selected[0]?.kind === 'video' && selected[0].mimeType === 'video/mp4';
   let ready = !!model && !outdated && (upscale || !!prompt.trim()) && selected.every(Boolean) &&
-    (!transform || (selected.length === 1 && selected[0]?.kind === 'video')) &&
+    (!transform || validSource) &&
     positions.every(key => refs.some(r => r.kind === 'image' && r.id === frames[key]));
   let validOptions = false;
   if (model) {
@@ -256,6 +271,7 @@ export function OpenRouterVideos({ projectId, canvas }: { projectId: string; can
         {catalog.isLoading ? t('catalogLoading') : (outdated || !models.length) && t('orRefresh')}
         {transform && <>
           <p>{upscale ? t('ovUpscaleHint') : t('ovEditHint')}</p>
+          {!validSource && !assets.isFetching && <p className="text-amber-200">{nodeT('sourceRequired')}</p>}
           <label className="block">{t('ovSource')}
             <select className={field} value={ids[0] ?? ''} onChange={e => setIds(e.target.value ? [e.target.value] : [])}>
               <option value="">{t('orChoose')}</option>
@@ -268,7 +284,8 @@ export function OpenRouterVideos({ projectId, canvas }: { projectId: string; can
         {!upscale && <label className="block">{transform ? t('ovInstructions') : t('ovPrompt')}
           <textarea className={field} rows={inline ? 2 : 3} maxLength={5000} value={prompt} onChange={e => setPrompt(e.target.value)} />
         </label>}
-        <details open={!inline || !!review || transform} className="space-y-3">
+        {!assets.isFetching && selected.some(ref => !ref) && <p role="alert" className="text-amber-200">{nodeT('invalidReference')}</p>}
+        <details open={!inline || !!review || transform || !!ids.length} className="space-y-3">
             <summary className="cursor-pointer text-white/80">{t('orSettings')} · {ids.length + positions.length}</summary>
           <div className="grid grid-cols-2 gap-3">
           {range && <>

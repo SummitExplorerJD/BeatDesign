@@ -236,9 +236,11 @@ for (const mode of ['studio', 'canvas']) {
         expect(panel.y + panel.height).toBeLessThan((await zoom.boundingBox())!.y);
         const add = page.getByTitle('Generation node', { exact: true });
         await add.click();
+        await page.getByRole('menuitem', { name: 'Generate image', exact: true }).click();
         await expect(page.locator('.react-flow__node')).toHaveCount(1);
         await expect(dialog.getByRole('textbox')).toBeVisible();
         await add.click();
+        await page.getByRole('menuitem', { name: 'Generate image', exact: true }).click();
         await expect(page.locator('.react-flow__node')).toHaveCount(2);
         await dialog.getByRole('textbox').fill('A second mountain');
         await expect.poll(async () => {
@@ -338,6 +340,7 @@ for (const mode of ['studio', 'canvas']) {
     if (inline) {
       if (mode === 'canvas') {
         await page.getByTitle('Generation node', { exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Generate video', exact: true }).click();
         await expect(page.locator('.react-flow__node')).toHaveCount(1);
         await expect.poll(async () => {
           const snapshot = await request.get('/api/app/projects/' + projectId + '/snapshot');
