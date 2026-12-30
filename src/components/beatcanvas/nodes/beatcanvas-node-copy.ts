@@ -27,6 +27,7 @@ const resolveBeatCanvasNodeLocale = (): BeatCanvasNodeLocale => {
     if (documentLocale.startsWith('zh')) {
       return 'zh';
     }
+    if (documentLocale.startsWith('es')) return 'es';
     if (documentLocale.startsWith('ja')) {
       return 'ja';
     }
@@ -43,6 +44,7 @@ const resolveBeatCanvasNodeLocale = (): BeatCanvasNodeLocale => {
     if (browserLocale.startsWith('zh')) {
       return 'zh';
     }
+    if (browserLocale.startsWith('es')) return 'es';
     if (browserLocale.startsWith('ja')) {
       return 'ja';
     }

@@ -2,6 +2,10 @@
 
 BeatDesign is a single-user creative application. It has no account boundary and no SaaS commerce layer.
 
+## Optional OpenRouter path
+
+The [OpenRouter integration](./OPENROUTER.md#request-and-storage-boundaries) extends the provider registry with namespaced IDs. Discovery uses a validated filesystem cache. BeatAPI keeps the static catalog and unqualified IDs. Both use the same project, generation history and Asset services. OpenRouter preflight can return a draft to MCP. Only a confirmed UI request can consume a matching intent and reserve its estimate in SQLite. These workspace limits do not manage a remote account.
+
 ## Product boundary
 
 ```text

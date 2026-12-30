@@ -1,5 +1,9 @@
 # Provider configuration
 
+The optional [OpenRouter adapter](./OPENROUTER.md) uses a separate credential, catalog, review flow and job transport. Read its [storage requirements](./OPENROUTER_VIDEO.md) before selecting remote video or audio inputs. Its [local spending controls](./OPENROUTER_COSTS.md) apply only to OpenRouter.
+
+## BeatAPI
+
 BeatAPI is the built-in and default generation/analysis provider. The official BeatAPI adapter keeps its upstream URL fixed to `https://api.beatapi.io`; users only provide their own BeatAPI API key.
 
 BeatAPI owns account-level generation concurrency. BeatDesign does not impose a separate cross-Project or per-Project generation limit; it submits each confirmed request and surfaces the provider's admission error when the connected account has no remaining capacity.

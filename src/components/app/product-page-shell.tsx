@@ -1,8 +1,12 @@
+import { WorkspaceComposerProvider } from './workspace-composer';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Images, LayoutPanelTop, Scissors, Workflow } from 'lucide-react';
 
 import { WorkspaceApiConfigDialog } from '@/components/app/workspace-api-config-dialog';
+import { OpenRouterImages } from './openrouter-images';
+import { GenerationModelPicker } from './generation-model-picker';
+import { OpenRouterVideos } from './openrouter-videos';
 import { ProjectSettingsDialog } from './project-settings-dialog';
 import { fetchProjectSettings, saveProjectSettings } from '@/core/workspace-lib/app/project-settings-client';
 import { useQuery } from '@tanstack/react-query';
@@ -133,7 +137,7 @@ export function ProductPageShell({
         : 'text-[var(--beat-text-2)] hover:bg-white/[0.045] hover:text-white'
     }`;
 
-  return (
+  const shell = (
     <div className="beat-product-shell flex h-screen min-h-screen flex-col overflow-hidden bg-[var(--beat-bg)] text-[var(--beat-text-1)]">
       <header className="pointer-events-auto sticky top-0 z-40 shrink-0 border-b border-white/[0.07] bg-[var(--beat-surface)]/96 text-[var(--beat-text-1)] backdrop-blur-xl">
           <div className="flex h-14 items-center gap-3 px-4 lg:px-5">
@@ -200,6 +204,13 @@ export function ProductPageShell({
                 </nav>
               ) : null}
               <LanguageSwitcher variant="workspace" />
+              {projectId && (workspaceMode === 'studio' || workspaceMode === 'canvas') && (
+                <>
+                  <GenerationModelPicker projectId={projectId} />
+                  <OpenRouterImages key={projectId} projectId={projectId} canvas={workspaceMode === 'canvas'} />
+                  <OpenRouterVideos key={'video-' + projectId} projectId={projectId} canvas={workspaceMode === 'canvas'} />
+                </>
+              )}
               {projectId && <ProjectSettingsDialog projectId={projectId} onSaved={(settings) => {
                 setDraftWorkspaceName(settings.name);
                 lastPersistedWorkspaceNameRef.current = settings.name;
@@ -227,4 +238,7 @@ export function ProductPageShell({
       </main>
     </div>
   );
+  return projectId && (workspaceMode === 'studio' || workspaceMode === 'canvas')
+    ? <WorkspaceComposerProvider key={projectId} projectId={projectId}>{shell}</WorkspaceComposerProvider>
+    : shell;
 }

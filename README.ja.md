@@ -140,7 +140,7 @@ MCP Hostへ接続した後は、次のように依頼できます。
 - Studio、Canvas、Editor、MCPで共有されるProject Assets。
 - 画像、動画、音声、移動可能な画像オーバーレイ、スタイル付きSRT字幕トラックに対応した非破壊Timeline編集。
 - WebCodecsとMediabunnyによるローカルプレビューとブラウザー上のH.264/AAC MP4書き出し。
-- 英語、中国語、日本語のインターフェース。
+- 英語、中国語、日本語、スペイン語のインターフェース。
 - ローカルstdioとStreamable HTTP MCP Transport。
 
 BeatDesignの現行リリースは、ローカルでのショート動画制作に重点を置いています。ホスト型コラボレーション、複数の名前付きTimeline、高度なトランジション、速度変更、波形、デスクトップパッケージは今後の範囲です。

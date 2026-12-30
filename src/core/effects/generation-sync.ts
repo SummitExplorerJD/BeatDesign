@@ -1,11 +1,11 @@
 import { createAdapter } from '@/core/adapters/adapter-factory';
-import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, ne, or } from 'drizzle-orm';
 import { generationHistory } from '@/config/db/schema';
 import { getDb } from '@/core/workspace-lib/db-adapter';
 import { EFFECTS_POLL_INTERVAL_MS } from './runtime-config';
 import { getEffectById } from '@/core/effects/effects';
 import { resolveProviderSyncTransition } from '@/core/effects/generation-orchestrator';
-import { persistEffectOutputIfNeeded } from '@/core/effects/output-storage';
+import { persistEffectOutputIfNeeded, persistInlineVideo } from '@/core/effects/output-storage';
 import {
   getGenerationById,
   updateGenerationById,
@@ -30,7 +30,18 @@ async function syncGenerationOnce({
     return { ok: true as const, generation };
   }
   const providerIdentity = asObject(asObject(generation.input)._provider);
-  const effect = await getEffectById(
+  const video = providerIdentity.id === 'openrouter' && providerIdentity.type === 1 &&
+    providerIdentity.modelId === 'openrouter:video:' + providerIdentity.upstreamModelId;
+  const previous = asObject(generation.output);
+  if (video && (generation.lifecyclePhase === 'tracking_paused' || Number(previous.retryAt) > Date.now())) {
+    return { ok: true as const, generation };
+  }
+  // Historical jobs remain retrievable after a model is removed from the catalog.
+  const effect = video ? {
+    id: effectId, type: 1, provider: 'openrouter', model: String(providerIdentity.upstreamModelId),
+    name: String(providerIdentity.name), linkName: String(providerIdentity.modelId),
+    inputSchema: {}, description: null, version: null, api: null, platform: 'openrouter',
+  } : await getEffectById(
     effectId,
     readString(providerIdentity.id) ?? undefined
   );
@@ -44,14 +55,21 @@ async function syncGenerationOnce({
     .where(and(
       eq(generationHistory.id, wmTaskId),
       inArray(generationHistory.status, ['pending', 'processing']),
-      or(isNull(generationHistory.lastProviderSyncAt), lt(generationHistory.lastProviderSyncAt, new Date(now.getTime() - EFFECTS_POLL_INTERVAL_MS)))
+      video ? ne(generationHistory.lifecyclePhase, 'tracking_paused') : undefined,
+      or(isNull(generationHistory.lastProviderSyncAt), lt(generationHistory.lastProviderSyncAt, new Date(now.getTime() - (video ? 30_000 : EFFECTS_POLL_INTERVAL_MS))))
     )).returning({ id: generationHistory.id });
   if (!claimed.length) return { ok: true as const, generation };
   const adapter = createAdapter(effect);
   if (!adapter.checkStatus) {
     return { ok: false as const, status: 400, error: 'Status check is not supported' };
   }
-  const provider = await adapter.checkStatus(generation.providerTaskId);
+  const provider = await adapter.checkStatus(generation.providerTaskId, generation.output);
+  if (provider.video && provider.status === 'succeeded' && generation.projectId) {
+    provider.output = {
+      ...asObject(provider.output),
+      ...await persistInlineVideo(provider.video, wmTaskId, generation.projectId, effectId, effect.provider),
+    };
+  }
   const transition = resolveProviderSyncTransition({
     generationId: wmTaskId,
     previousOutput: generation.output,
@@ -90,6 +108,20 @@ async function syncGenerationOnce({
 }
 
 const inFlight = new Map<string, ReturnType<typeof syncGenerationOnce>>();
+
+export async function setVideoTracking(id: string, projectId: string, paused: boolean) {
+  const row = await getGenerationById({ id });
+  const identity = asObject(asObject(row?.input)._provider);
+  if (!row?.providerTaskId || row.projectId !== projectId || identity.id !== 'openrouter' || identity.type !== 1) {
+    return null;
+  }
+  const db = await getDb();
+  const [changed] = await db.update(generationHistory).set({
+    lifecyclePhase: paused ? 'tracking_paused' : 'processing',
+  }).where(and(eq(generationHistory.id, id), eq(generationHistory.projectId, projectId),
+    inArray(generationHistory.status, ['pending', 'processing']))).returning({ effectId: generationHistory.effectId });
+  return changed;
+}
 
 export function syncGeneration(input: Parameters<typeof syncGenerationOnce>[0]) {
   const existing = inFlight.get(input.wmTaskId);

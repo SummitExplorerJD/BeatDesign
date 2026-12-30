@@ -1,5 +1,7 @@
+import { BudgetError, reviewBudget } from '@/core/generation-providers/openrouter/budget';
+import type { LibSQLDatabase } from 'drizzle-orm/libsql';
 import { randomUUID } from 'crypto';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, or, isNull } from 'drizzle-orm';
 
 import { generationHistory } from '@/config/db/schema';
 import { deriveGenerationOperationalFields } from '@/core/effects/generation-operational-fields';
@@ -21,6 +23,7 @@ const extractPrompt = (input: unknown) => {
 };
 
 export async function recordGeneration({
+  budget,
   projectId,
   effectId,
   status,
@@ -28,6 +31,7 @@ export async function recordGeneration({
   output,
   error,
 }: {
+  budget?: { confirmed: boolean; input: Record<string, unknown> };
   projectId?: string | null;
   effectId: number;
   status: GenerationStatus;
@@ -37,10 +41,10 @@ export async function recordGeneration({
 }) {
   const id = randomUUID();
   try {
-    const db = await getDb();
+    const db: LibSQLDatabase = await getDb();
     const now = new Date();
     const operational = deriveGenerationOperationalFields({ output });
-    await db.insert(generationHistory).values({
+    const values = {
       id,
       projectId: projectId ?? null,
       effectId,
@@ -58,10 +62,23 @@ export async function recordGeneration({
       completedAt: status === 'succeeded' ? now : null,
       failedAt: status === 'failed' ? now : null,
       createdAt: now,
-    });
+    };
+    if (budget) {
+      // The pending row is the reservation. Never cross a network boundary in this transaction.
+      await db.transaction(async tx => {
+        const review = await reviewBudget(tx, projectId!, budget.input, now);
+        if (review.blocked || (review.requiresConfirmation && !budget.confirmed)) {
+          throw new BudgetError('budget_blocked');
+        }
+        await tx.insert(generationHistory).values(values);
+      });
+    } else {
+      await db.insert(generationHistory).values(values);
+    }
     return id;
   } catch (cause) {
-    console.error('recordGeneration error:', cause);
+    if (cause instanceof BudgetError) throw cause;
+    console.error('recordGeneration error');
     return null;
   }
 }
@@ -97,6 +114,8 @@ export async function updateGenerationById({
       .where(
         and(
           eq(generationHistory.id, id),
+          RUNNING_STATUSES.includes(status) ? or(isNull(generationHistory.lifecyclePhase),
+            ne(generationHistory.lifecyclePhase, 'tracking_paused')) : undefined,
           status === 'pending' || status === 'processing'
             ? inArray(generationHistory.status, RUNNING_STATUSES)
             : inArray(generationHistory.status, [

@@ -16,42 +16,16 @@ import {
   canvasOperationSchema,
   editorOperationSchema,
 } from '@/core/commands/schema';
-import { persistExternalCommandWithConflictRetry } from '@/core/commands/conflict-retry';
-import { continueFromTailFrame } from '@/core/projects/continue-from-tail-frame';
-import { extractProjectVideoFrame } from '@/core/projects/extract-project-video-frame';
-import { importLocalProjectAsset } from '@/core/projects/import-local-asset';
 import { parseLocalProjectAssetUrl } from '@/core/projects/local-project-asset-url';
 import { createCommandId } from '@/core/commands/contracts';
-import { getProjectSettings } from '@/core/projects/project-settings';
 import { projectSettingsPatchSchema } from '@/core/projects/project-settings-contract';
-import { persistBeatDesignCommand } from '@/core/commands/persist';
-import { listCommandReceipts } from '@/core/commands/receipts';
 import {
   findCaptionAtTime,
   MAX_SRT_FILE_BYTES,
 } from '@/core/editor/captions';
 import { diagnoseTimeline } from '@/core/editor/timeline-diagnostics';
-import {
-  removeRenderedProjectTimelineAsset,
-  renderProjectTimelineToAsset,
-} from '@/core/editor/render-project-timeline';
-import { loadProjectTimeline } from '@/core/editor/timeline-state';
-import { syncGeneration } from '@/core/effects/generation-sync';
 import { resolveOutputMedia } from '@/core/effects/output-media';
-import { listProjectGenerations } from '@/core/effects/project-generations';
-import { getGenerationById } from '@/core/effects/record-generation';
 import { resolveVideoAnalysisText } from '@/core/effects/video-analysis';
-import {
-  getGenerationModelDescriptor,
-  listGenerationModelDescriptors,
-  submitAssetFirstGeneration,
-} from '@/core/generation-providers';
-import {
-  createProject,
-  getActiveProject,
-  loadProjects,
-  loadProjectWithLatestSnapshot,
-} from '@/core/projects/projects';
 import {
   BEATDESIGN_SKILL_CATALOG_URI,
   BEATDESIGN_SKILL_RESOURCE_TEMPLATE,
@@ -59,10 +33,6 @@ import {
   loadBeatDesignSkillRegistry,
   type BeatDesignSkill,
 } from '@/core/skills/skill-registry';
-import {
-  getProjectAssetById,
-  listProjectAssets,
-} from '@/core/workspace-lib/assets/user-assets';
 import {
   buildBeatDesignWorkspaceHandoff,
   formatBeatDesignWorkspaceHandoff,
@@ -76,6 +46,20 @@ import {
 import { BEATDESIGN_MCP_TOOL_NAMES } from './tools';
 
 import { version as VERSION } from '../../package.json';
+// Registration and initialize must not wait for SQLite, media or generation services.
+function onDemand<A extends unknown[], R>(load: () => Promise<(...args: A) => Promise<R>>) {
+  return async (...args: A) => (await load())(...args);
+}
+const createProject = onDemand(async () => (await import('@/core/projects/projects')).createProject);
+const getActiveProject = onDemand(async () => (await import('@/core/projects/projects')).getActiveProject);
+const loadProjects = onDemand(async () => (await import('@/core/projects/projects')).loadProjects);
+const loadProjectWithLatestSnapshot = onDemand(async () => (await import('@/core/projects/projects')).loadProjectWithLatestSnapshot);
+const getProjectAssetById = onDemand(async () => (await import('@/core/workspace-lib/assets/user-assets')).getProjectAssetById);
+const listProjectAssets = onDemand(async () => (await import('@/core/workspace-lib/assets/user-assets')).listProjectAssets);
+const loadProjectTimeline = onDemand(async () => (await import('@/core/editor/timeline-state')).loadProjectTimeline);
+const getProjectSettings = onDemand(async () => (await import('@/core/projects/project-settings')).getProjectSettings);
+const listCommandReceipts = onDemand(async () => (await import('@/core/commands/receipts')).listCommandReceipts);
+
 const idSchema = z.string().trim().min(1).max(200);
 const builtInSkillDirectory = resolvePath(process.cwd(), 'skills', 'official');
 let builtInSkillRegistryPromise: ReturnType<
@@ -248,7 +232,7 @@ async function executeExternalCommand({
     throw new Error('Project not found.');
   }
   const parsed = beatDesignCommandSchema.parse(command);
-  return persistExternalCommandWithConflictRetry({
+  return (await import('@/core/commands/conflict-retry')).persistExternalCommandWithConflictRetry({
     input: {
       projectId,
       origin: 'mcp',
@@ -577,7 +561,7 @@ export function createBeatDesignMcpServer() {
     },
     withToolErrors(async ({ projectId, expectedRevision, patch, commandId, idempotencyKey }) => {
       const project = await resolveScopedProject(projectId);
-      return persistBeatDesignCommand({ projectId: project.id, origin: 'mcp', expectedRevision, commandId, idempotencyKey, command: { type: 'project.update', patch } });
+      return (await import('@/core/commands/persist')).persistBeatDesignCommand({ projectId: project.id, origin: 'mcp', expectedRevision, commandId, idempotencyKey, command: { type: 'project.update', patch } });
     })
   );
 
@@ -710,7 +694,7 @@ export function createBeatDesignMcpServer() {
     },
     withToolErrors(async ({ projectId, filePath }) => {
       const project = await resolveScopedProject(projectId);
-      return importLocalProjectAsset({ projectId: project.id, filePath });
+      return (await import('@/core/projects/import-local-asset')).importLocalProjectAsset({ projectId: project.id, filePath });
     })
   );
 
@@ -728,7 +712,7 @@ export function createBeatDesignMcpServer() {
     },
     withToolErrors(async ({ projectId, assetId, position }) => {
       const project = await resolveScopedProject(projectId);
-      return extractProjectVideoFrame({
+      return (await import('@/core/projects/extract-project-video-frame')).extractProjectVideoFrame({
         projectId: project.id,
         assetId,
         position,
@@ -877,7 +861,7 @@ export function createBeatDesignMcpServer() {
       idempotencyKey,
     }) => {
       const project = await resolveScopedProject(projectId);
-      return continueFromTailFrame({
+      return (await import('@/core/projects/continue-from-tail-frame')).continueFromTailFrame({
         projectId: project.id,
         sourceCardId,
         assetId,
@@ -892,14 +876,27 @@ export function createBeatDesignMcpServer() {
   );
 
   server.registerTool(
-    'bdesign_generation_models',
+    'bdesign_generation_providers',
     {
-      description: 'List logical generation models and their current parameter/reference capabilities.',
-      inputSchema: z.object({ kind: z.enum(['image', 'video', 'analysis']).optional() }),
+      description: 'List remote generation providers and supported media kinds without reading credentials.',
+      inputSchema: z.strictObject({}),
       annotations: { readOnlyHint: true },
     },
-    withToolErrors(({ kind }) =>
-      listGenerationModelDescriptors().filter((model) => !kind || model.kind === kind)
+    withToolErrors(async () => (await import('./generation-review')).providers())
+  );
+
+  server.registerTool(
+    'bdesign_generation_models',
+    {
+      description: 'List logical models. Defaults to BeatAPI. Select openrouter to discover its catalog and video prices.',
+      inputSchema: z.strictObject({
+        kind: z.enum(['image', 'video', 'analysis']).optional(),
+        providerId: z.enum(['beatapi', 'openrouter']).default('beatapi'),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    withToolErrors(async ({ kind, providerId }) =>
+      (await import('./generation-review')).models(providerId, kind)
     )
   );
 
@@ -910,17 +907,33 @@ export function createBeatDesignMcpServer() {
       inputSchema: z.object({ modelId: idSchema }),
       annotations: { readOnlyHint: true },
     },
-    withToolErrors(({ modelId }) => {
-      const model = getGenerationModelDescriptor(modelId);
-      if (!model) throw new Error('Generation model not found.');
-      return model;
+    withToolErrors(async ({ modelId }) => (await import('./generation-review')).modelDetails(modelId))
+  );
+
+  server.registerTool(
+    'bdesign_generation_prepare',
+    {
+      description: 'Validate an OpenRouter draft against the local catalog and project Assets. Return an estimate and budget decision. No upload, reservation or paid request. Review and confirm in Studio or Canvas.',
+      inputSchema: z.strictObject({
+        projectId: idSchema.optional(),
+        mode: z.enum(['image', 'video']),
+        modelId: idSchema.regex(/^openrouter:(image|video):/),
+        prompt: z.string().max(20_000),
+        references: z.array(generationReferenceSchema.omit({ deliveryUrl: true }).strict()).max(20).default([]),
+        parameters: z.record(z.string(), z.unknown()).default({}),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    withToolErrors(async input => {
+      const project = await resolveScopedProject(input.projectId);
+      return (await import('./generation-review')).prepareDraft({ ...input, projectId: project.id });
     })
   );
 
   server.registerTool(
     'bdesign_generation_submit',
     {
-      description: 'Submit from a reviewed Canvas generation node. A visible output node is created before the provider request, and successful outputs remain reusable Assets.',
+      description: 'Submit BeatAPI from a reviewed Canvas generation node. For OpenRouter use bdesign_generation_prepare and confirm in the UI. A visible output node is created before the provider request, and successful outputs remain reusable Assets.',
       inputSchema: commandMetadataSchema.extend({
         projectId: idSchema.optional(),
         sourceCardId: idSchema,
@@ -934,6 +947,9 @@ export function createBeatDesignMcpServer() {
     },
     withToolErrors(async (input) => {
       const project = await resolveScopedProject(input.projectId);
+      if (input.modelId.startsWith('openrouter:')) {
+        throw new Error('OpenRouter requires interactive confirmation. Use bdesign_generation_prepare.');
+      }
       const commandId = input.commandId ?? input.idempotencyKey ?? createCommandId();
       const stableRequestKey = input.idempotencyKey ?? commandId;
       return runCanvasGenerationSubmissionOnce({
@@ -943,6 +959,7 @@ export function createBeatDesignMcpServer() {
             projectId: project.id,
           });
           if (!state) throw new Error('Project not found.');
+          const { getGenerationModelDescriptor, submitAssetFirstGeneration } = await import('@/core/generation-providers');
           const descriptor = getGenerationModelDescriptor(input.modelId);
           if (!descriptor) throw new Error('Generation model not found.');
           const outputCardId = `output:${commandId}`;
@@ -1042,8 +1059,13 @@ export function createBeatDesignMcpServer() {
       annotations: { readOnlyHint: true },
     },
     withToolErrors(async ({ generationId, projectId, refresh }) => {
+      const { getGenerationById } = await import('@/core/effects/record-generation');
+      const { toProjectGenerationItem } = await import('@/core/effects/project-generations');
       const generation = await getGenerationById({ id: generationId });
       if (!generation) throw new Error('Generation not found.');
+      const item = toProjectGenerationItem(generation);
+      const openRouter = item.providerId === 'openrouter';
+      if (openRouter && !generation.projectId) throw new Error('Generation not found.');
       const scopedProjectId = projectId ?? targetedProjectId;
       if (scopedProjectId) {
         const project = await resolveScopedProject(scopedProjectId);
@@ -1054,10 +1076,10 @@ export function createBeatDesignMcpServer() {
         await assertActiveProject(generation.projectId);
       }
       if (
-        refresh &&
+        refresh && (!openRouter || item.mediaType === 'video') &&
         (generation.status === 'pending' || generation.status === 'processing')
       ) {
-        const synced = await syncGeneration({
+        const synced = await (await import('@/core/effects/generation-sync')).syncGeneration({
           wmTaskId: generationId,
           effectId: generation.effectId,
         });
@@ -1071,6 +1093,9 @@ export function createBeatDesignMcpServer() {
             commandKey: `generation-status:${generationId}:${synced.generation.status}`,
           });
         }
+        if (openRouter && synced.ok) {
+          return { ok: true, generation: toProjectGenerationItem(synced.generation) };
+        }
         return synced;
       }
       if (generation.projectId) {
@@ -1083,7 +1108,7 @@ export function createBeatDesignMcpServer() {
           commandKey: `generation-status:${generationId}:${generation.status}`,
         });
       }
-      return generation;
+      return openRouter ? item : generation;
     })
   );
 
@@ -1099,7 +1124,7 @@ export function createBeatDesignMcpServer() {
     },
     withToolErrors(async ({ projectId, limit }) => {
       const project = await resolveScopedProject(projectId);
-      return listProjectGenerations(project.id, limit);
+      return (await import('@/core/effects/project-generations')).listProjectGenerations(project.id, limit);
     })
   );
 
@@ -1207,6 +1232,8 @@ export function createBeatDesignMcpServer() {
           `Timeline revision conflict. Read the latest timeline and retry with expectedRevision ${timeline.version}.`
         );
       }
+      const { renderProjectTimelineToAsset, removeRenderedProjectTimelineAsset } =
+        await import('@/core/editor/render-project-timeline');
       const asset = await renderProjectTimelineToAsset({
         projectId: project.id,
         document: timeline.document,

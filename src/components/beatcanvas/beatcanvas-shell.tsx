@@ -4,6 +4,8 @@ import {
   invalidateWorkspaceAfterGeneration,
 } from '@/core/workspace-lib/app/workspace-query-invalidation';
 import { generationValidationConstraints } from '@/core/effects/validation';
+import { ComposerSlot, useWorkspaceComposer } from '@/components/app/workspace-composer';
+import { useGenerationPreferences, useModelChoice } from '@/components/app/generation-preferences';
 import {
   type WorkspaceModelOption,
   getCanonicalWorkspaceModelId,
@@ -220,14 +222,16 @@ export function BeatCanvasShell({
     initialModelId,
     imageModels,
   });
+  const { provider, choose, forms, kind } = useWorkspaceComposer();
+  const { prefs } = useGenerationPreferences();
   const initialImageModel = getSelectableModel(
     imageModels,
-    canonicalInitialModelId ??
+    canonicalInitialModelId ?? prefs.defaults.beatapi.image ??
       getDefaultSelectableWorkspaceModel('ai-image')?.id
   );
   const initialVideoModel = getSelectableModel(
     videoModels,
-    canonicalInitialModelId
+    canonicalInitialModelId ?? prefs.defaults.beatapi.video ?? null
   );
 
   const {
@@ -273,6 +277,10 @@ export function BeatCanvasShell({
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isCanvasReady, setIsCanvasReady] = useState(false);
+  useModelChoice(projectId, ({ id, kind }) => {
+    if (!isCanvasReady || id.includes(':')) return;
+    createDraftCard({ taskType: kind, selectedModelId: id, prompt: '', referenceCardIds: [] });
+  });
   const [canvasDocumentRevision, setCanvasDocumentRevision] = useState(0);
   const [allowEmptyProjectSnapshot, setAllowEmptyProjectSnapshot] =
     useState(false);
@@ -452,7 +460,7 @@ export function BeatCanvasShell({
   }, [uploadFiles]);
 
   const {
-    handleCreatePromptDraft,
+    handleCreatePromptDraft: createBeatDraft,
     handleDraftAnalysisDepthChange,
     handleDraftAspectRatioChange,
     handleDraftBackgroundSourceChange,
@@ -478,6 +486,42 @@ export function BeatCanvasShell({
     setActiveComposerCardId,
     updateDraftCard,
   });
+
+  const newRouterNode = useRef<string | null>(null);
+  const handleCreatePromptDraft = useCallback((type: Parameters<typeof createBeatDraft>[0]) => {
+    if (provider === 'beatapi') return createBeatDraft(type);
+    if (provider !== 'openrouter') return;
+    const media = type === 'video' ? 'video' : 'image';
+    const form = forms.current[media];
+    if (!form || form.busy) return;
+    choose(provider, media);
+    const source = selectedCanvasCardIds.length === 1
+      ? canvasCardsRef.current[selectedCanvasCardIds[0]] : undefined;
+    newRouterNode.current = createDraftCard({
+      taskType: media, prompt: form.prompt, routerModelId: form.modelId,
+      referenceCardIds: source && source.kind !== 'generation' ? [source.id] : [],
+    });
+  }, [provider, forms, choose, createBeatDraft, selectedCanvasCardIds, canvasCardsRef, createDraftCard]);
+
+  const selectedId = selectedCanvasCardIds.length === 1 ? selectedCanvasCardIds[0] : null;
+  useEffect(() => {
+    if (!selectedId || provider !== 'openrouter') return;
+    const card = canvasCardsRef.current[selectedId];
+    if (card?.kind !== 'generation' || !card.modelId.startsWith('openrouter:' + card.type + ':')) return;
+    const form = forms.current[card.type];
+    if (!form || form.busy) return;
+    if (newRouterNode.current !== selectedId) {
+      form.restore(card);
+      choose('openrouter', card.type);
+    }
+    newRouterNode.current = null;
+    forms.current.edit = ({ modelId, prompt }) => {
+      if (modelId.startsWith('openrouter:' + card.type + ':')) {
+        updateDraftCard(selectedId, { modelId, prompt });
+      }
+    };
+    return () => { delete forms.current.edit; };
+  }, [selectedId, provider, forms, canvasCardsRef, choose, updateDraftCard]);
 
   const {
     handleGenerateDraft,
@@ -1674,6 +1718,7 @@ export function BeatCanvasShell({
             />
           </Suspense>
         </BeatCanvasFrontLayerProvider>
+        <ComposerSlot canvas />
 
         <div className="pointer-events-none absolute inset-0">
           {/* Floating Left Toolbar */}
@@ -1681,7 +1726,7 @@ export function BeatCanvasShell({
             projectId={projectId}
             disabled={!isWorkspaceReady}
             onUploadMedia={openMediaUploadPicker}
-            onCreateImageDraft={() => handleCreatePromptDraft('image')}
+            onCreateImageDraft={() => handleCreatePromptDraft(provider === 'openrouter' ? kind : 'image')}
             onInsertHistoryAsset={(asset) =>
               insertProjectAsset({ ...asset, projectId })
             }

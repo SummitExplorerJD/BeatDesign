@@ -6,7 +6,7 @@ export const paraglideCompilerOptions = {
   outputStructure: 'message-modules',
   cookieName: 'PARAGLIDE_LOCALE',
   // On unprefixed links, honor a saved choice first, then the browser's
-  // preferred language. Explicit /zh and /ja links always win below.
+  // preferred language. Explicit /zh, /ja and /es links always win below.
   strategy: ['cookie', 'preferredLanguage', 'url', 'baseLocale'],
   routeStrategies: [
     {
@@ -15,6 +15,10 @@ export const paraglideCompilerOptions = {
     },
     {
       match: '/ja/:path(.*)?',
+      strategy: ['url', 'cookie', 'preferredLanguage', 'baseLocale'],
+    },
+    {
+      match: '/es/:path(.*)?',
       strategy: ['url', 'cookie', 'preferredLanguage', 'baseLocale'],
     },
   ],
@@ -26,6 +30,7 @@ export const paraglideCompilerOptions = {
         ['zh', '/api/:path(.*)?'],
         ['en', '/api/:path(.*)?'],
         ['ja', '/api/:path(.*)?'],
+        ['es', '/api/:path(.*)?'],
       ],
     },
     // English is the primary locale and stays unprefixed; Chinese uses /zh.
@@ -35,14 +40,16 @@ export const paraglideCompilerOptions = {
         ['en', '/'],
         ['zh', '/zh'],
         ['ja', '/ja'],
+        ['es', '/es'],
       ],
     },
-    // "as-needed" prefix: English unprefixed, Chinese and Japanese prefixed.
+    // "as-needed" prefix: English unprefixed, other locales prefixed.
     {
       pattern: '/:path(.*)?',
       localized: [
         ['zh', '/zh/:path(.*)?'],
         ['ja', '/ja/:path(.*)?'],
+        ['es', '/es/:path(.*)?'],
         ['en', '/:path(.*)?'],
       ],
     },

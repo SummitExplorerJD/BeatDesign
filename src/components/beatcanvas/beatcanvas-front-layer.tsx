@@ -48,6 +48,9 @@ import {
   useCanvasEngineValue,
 } from './canvas-engine/canvas-engine-context';
 import { BeatCanvasComposerModelPicker } from './beatcanvas-composer-model-picker';
+import { useWorkspaceComposer } from '@/components/app/workspace-composer';
+import { useGenerationPreferences } from '@/components/app/generation-preferences';
+import { orderModels } from '@/core/generation-providers/preferences';
 import { BeatCanvasAnalysisDepthPicker } from './beatcanvas-analysis-depth-picker';
 import { BeatCanvasComposerParameterPicker } from './beatcanvas-composer-parameter-picker';
 import { BeatCanvasComposerReferencePicker } from './beatcanvas-composer-reference-picker';
@@ -121,6 +124,8 @@ export function BeatCanvasFrontLayer() {
   } = useCanvasFrontLayer();
   const [isTypeSelectOpen, setIsTypeSelectOpen] = useState(false);
   const [isModelSelectOpen, setIsModelSelectOpen] = useState(false);
+  const { provider } = useWorkspaceComposer();
+  const { prefs } = useGenerationPreferences();
   const [isParameterPopoverOpen, setIsParameterPopoverOpen] = useState(false);
   const [isReferencePickerOpen, setIsReferencePickerOpen] = useState(false);
   const [isVersionPickerOpen, setIsVersionPickerOpen] = useState(false);
@@ -935,7 +940,7 @@ export function BeatCanvasFrontLayer() {
         </div>
       ) : null}
 
-      {activeDraftCard ? (
+      {activeDraftCard && provider === 'beatapi' && !activeDraftCard.modelId.startsWith('openrouter:') ? (
         <BeatCanvasComposerShell
           activeDraftCard={activeDraftCard}
           composerRef={composerRef}
@@ -1054,7 +1059,7 @@ export function BeatCanvasFrontLayer() {
                   containerRef={modelPickerRef}
                   isDraftBusy={isDraftBusy}
                   isOpen={isModelSelectOpen}
-                  modelOptions={modelOptions}
+                  modelOptions={orderModels(modelOptions, prefs, selectedModel?.id)}
                   onDraftModelChange={onDraftModelChange}
                   onOpenChange={(nextOpen) => {
                     setIsTypeSelectOpen(false);

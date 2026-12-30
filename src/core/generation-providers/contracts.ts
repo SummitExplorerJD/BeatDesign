@@ -1,4 +1,17 @@
 import type { BaseAdapter, EffectRecord } from '@/core/adapters/base-adapter';
+import type { GenerationModelDescriptor } from './model-catalog';
+import type { AssetFirstGenerationRequest } from '@/core/commands/generation-contract';
+
+/** Created only by a server provider. Never serialize adapterInput to project history. */
+export type PreparedProviderGeneration = {
+  promptOptional?: boolean;
+  effect: EffectRecord;
+  modelId: string;
+  input: Record<string, unknown>;
+  adapterInput: unknown;
+  referenceIds: string[];
+  fingerprint: string;
+};
 
 export type GenerationMediaCapability = 'image' | 'video' | 'audio' | 'analysis';
 
@@ -19,6 +32,9 @@ export type GenerationProviderDefinition = {
   label: string;
   supports: readonly GenerationMediaCapability[];
   modelBindings: readonly GenerationProviderModelBinding[];
+  /** Server-side discovery does not grant permission to submit a model. */
+  discoverModels?: () => Promise<GenerationModelDescriptor[]>;
+  prepareGeneration?: (request: AssetFirstGenerationRequest) => Promise<PreparedProviderGeneration>;
   createAdapter: (effect: EffectRecord) => BaseAdapter;
   assertConfigured?: () => Promise<void>;
   validateInput?: (effect: EffectRecord, input: Record<string, unknown>) => void;

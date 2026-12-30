@@ -1,0 +1,98 @@
+export const meta = {
+  title: 'Política de privacidad de BeatDesign',
+  description: 'Cómo guarda los datos el espacio de trabajo local de BeatDesign y cómo se conecta con BeatAPI y otros servicios.',
+  updated_at: '2026-08-22',
+}
+
+BeatDesign es un lienzo de IA de código abierto que prioriza el trabajo local y que mantiene BeatAPI. Esta Política de privacidad explica cómo almacena información localmente la distribución oficial de BeatDesign y cuándo sale esa información de tu entorno.
+
+Esta política se aplica a BeatDesign. Cuando utilizas una cuenta, clave de API, créditos, servicio de archivos o flujo de generación alojado de BeatAPI, la [Política de privacidad de BeatAPI](https://beatapi.io/privacy-policy) también rige el tratamiento de datos que realiza BeatAPI.
+
+## 1. Prioridad local de forma predeterminada
+
+La distribución de código abierto de BeatDesign no incluye cuentas de usuario, autenticación, pagos, suscripciones, publicidad ni análisis de uso integrados. Los proyectos y el estado del espacio de trabajo se guardan en la base de datos configurada por el operador. La instalación local predeterminada usa un archivo SQLite en el mismo equipo.
+
+BeatDesign no envía el contenido de tus proyectos a quienes lo mantienen por el mero hecho de abrirlo, editarlo, organizarlo o importarlo. Al seleccionar o arrastrar un archivo local a un proyecto, se guarda en el espacio de trabajo local del proyecto. Solo se envía a un proveedor de generación cuando confirmas una generación u otra acción que requiera transmitirlo.
+
+## 2. Información guardada en tu espacio de trabajo
+
+Según las funciones que utilices, BeatDesign puede guardar los siguientes datos en tu entorno local o en el entorno controlado por el operador.
+
+- Nombres de proyectos, documentos de Canvas, ajustes de Studio, posiciones de nodos y estado de los flujos de trabajo.
+- Imágenes, videos y audios importados, junto con los índices locales de recursos relacionados.
+- Instrucciones, ajustes de generación, modelos seleccionados, identificadores de tareas, historial de estados y URL de los resultados.
+- Configuración de BeatAPI, vistas parciales de credenciales ocultas y ajustes de almacenamiento.
+- Registros técnicos necesarios para recuperar proyectos, evitar envíos duplicados y mostrar el historial de generaciones.
+
+El operador de la instalación controla esta base de datos y los archivos asociados.
+
+## 3. Información enviada al generar contenido
+
+Al confirmar una generación, BeatDesign envía la información necesaria para realizar la solicitud. Según el flujo elegido, puede incluir los siguientes datos.
+
+- Instrucciones, modelo elegido, duración, resolución, relación de aspecto y otros parámetros de generación.
+- Imágenes de referencia, videos, audios, subtítulos, URL de origen u otros archivos multimedia seleccionados.
+- Una clave de API de BeatAPI enviada entre servidores para autenticar la solicitud.
+- Identificadores de proyecto o solicitud necesarios para consultar el estado de la tarea, gestionar errores y recuperar resultados.
+
+Estas solicitudes se envían al endpoint oficial de BeatAPI y pueden ser procesadas por sus proveedores de IA, infraestructura, almacenamiento y seguridad. El tratamiento de los proveedores se rige por la [Política de privacidad de BeatAPI](https://beatapi.io/privacy-policy) y por las condiciones específicas del modelo que correspondan.
+
+## 4. Claves de API y credenciales de almacenamiento
+
+BeatDesign está diseñado para mantener en el servidor las credenciales de proveedores y almacenamiento. Las credenciales guardadas desde los ajustes del espacio de trabajo se cifran antes de almacenarse en la base de datos local. Las instalaciones locales con SQLite usan una clave de cifrado propia de cada instalación y excluida del control de versiones. Las instalaciones alojadas deben configurar su propia clave de cifrado estable.
+
+Las credenciales se utilizan para las solicitudes que inicias al proveedor o al almacenamiento. La interfaz de BeatDesign solo muestra vistas parciales con datos ocultos. Eres responsable de proteger el dispositivo, servidor, archivos de entorno, base de datos, clave de cifrado, copias de seguridad y acceso de administración de tu instalación.
+
+## 5. Almacenamiento y contenido generado
+
+En la configuración predeterminada con SQLite, los recursos locales importados se copian al directorio local de recursos del proyecto. Cuando un flujo confirmado requiere una referencia remota, BeatDesign puede subirla en el momento necesario a BeatAPI Files o al almacenamiento configurado por el operador.
+
+Los archivos generados pueden permanecer en las URL que devuelvan BeatAPI o sus proveedores y registrarse en un índice local sin copiarse al dispositivo. El servicio correspondiente controla su disponibilidad y conservación. Descarga los resultados importantes si necesitas conservar una copia local duradera.
+
+## 6. Datos del navegador, cookies y telemetría
+
+BeatDesign puede guardar preferencias esenciales de la interfaz, como el idioma o el tema, en el navegador o en una cookie esencial. La distribución de código abierto no incluye rastreadores publicitarios ni análisis de comportamiento gestionados por los responsables del proyecto. De forma predeterminada, no les transmite telemetría del producto.
+
+Tu navegador, plataforma de alojamiento, proxy inverso, operador de red o una instalación modificada pueden crear registros técnicos propios. Cada operador controla sus registros de manera independiente del proyecto de código abierto BeatDesign.
+
+## 7. Instalaciones propias y de terceros
+
+Si utilizas BeatDesign en una instalación gestionada por otra persona u organización, el operador puede modificar el software, conectar servicios adicionales, habilitar registros o análisis, exigir cuentas o establecer sus propias reglas de conservación. El operador es responsable de explicar esas prácticas y responder a las solicitudes de privacidad relacionadas con esa instalación.
+
+Si gestionas BeatDesign para otras personas, debes proporcionar un aviso de privacidad preciso, establecer una base jurídica adecuada para el tratamiento, limitar el acceso, proteger las credenciales, definir prácticas de conservación y eliminación y cumplir las leyes de privacidad y protección de datos aplicables.
+
+## 8. Uso y divulgación de la información
+
+De forma predeterminada, el proyecto de código abierto BeatDesign no recibe los datos de tu espacio de trabajo local. La información que envías intencionadamente a BeatAPI se utiliza y divulga según su Política de privacidad. Entre los fines se incluyen prestar los servicios solicitados, autenticar solicitudes, gestionar créditos y facturación, proteger el servicio, resolver fallos, cumplir la ley y colaborar con los proveedores de servicios necesarios.
+
+No afirmamos que los proveedores externos de IA tengan prácticas idénticas de privacidad o conservación. Revisa la información del proveedor correspondiente antes de enviar contenido sensible o sujeto a regulación.
+
+## 9. Conservación y eliminación de datos
+
+Los datos locales del proyecto permanecen en la base de datos y en las carpetas de recursos bajo tu control o el del operador hasta que se eliminen, sobrescriban o retiren de acuerdo con las prácticas de respaldo y conservación de ese entorno.
+
+Eliminar un proyecto local no elimina necesariamente la información ya enviada a BeatAPI, a los proveedores de almacenamiento o a los proveedores de modelos. Para solicitar acceso, corrección, exportación o eliminación de información en poder de BeatAPI, escribe a [support@beatapi.io](mailto:support@beatapi.io). Otros proveedores pueden exigir una solicitud independiente según sus propias políticas.
+
+## 10. Seguridad
+
+BeatDesign utiliza medidas técnicas razonables para su arquitectura de trabajo local, como la gestión de credenciales en el servidor y el cifrado de los secretos guardados de los proveedores. No se puede garantizar la seguridad absoluta de ningún software, dispositivo, sistema de almacenamiento o transmisión por internet.
+
+Mantén BeatDesign actualizado, vincula los servidores de desarrollo locales a interfaces de confianza, evita exponer el espacio de trabajo directamente a internet, aplica controles de acceso en la instalación, excluye los secretos del control de versiones y cambia las credenciales si sospechas que se han expuesto.
+
+## 11. Tus opciones y derechos
+
+En una instalación local puedes consultar, exportar o eliminar archivos y registros de la base de datos bajo tu control. Si una organización gestiona tu instalación de BeatDesign, contacta primero con ella para consultar los datos almacenados en su entorno.
+
+Según dónde vivas, puedes tener derecho a acceder a la información personal que conserve un proveedor, corregirla, eliminarla, limitar su tratamiento, oponerte a él u obtener una copia portátil. Envía las solicitudes relacionadas con BeatAPI a [support@beatapi.io](mailto:support@beatapi.io). Es posible que necesitemos verificar tu identidad y conservar registros limitados por motivos de seguridad, facturación, prevención del fraude, resolución de disputas o exigencias legales.
+
+## 12. Privacidad de menores
+
+BeatDesign es una herramienta creativa de uso general. No está dirigida a menores que no puedan consentir legalmente el tratamiento de sus datos en su jurisdicción. Los operadores que ofrezcan BeatDesign a menores son responsables de proporcionar avisos adecuados a su edad, obtener el consentimiento parental cuando corresponda, aplicar medidas de protección de contenido y cumplir la legislación aplicable.
+
+## 13. Cambios en esta política
+
+Podemos actualizar esta Política de privacidad a medida que evolucione BeatDesign. Al publicar los cambios, actualizaremos la fecha indicada arriba. Los cambios importantes también podrán anunciarse en el repositorio oficial o en el [sitio web de BeatDesign](https://beatapi.io/design).
+
+## 14. Contacto
+
+Si tienes preguntas sobre esta Política de privacidad o solicitudes de datos de BeatAPI, escribe a [support@beatapi.io](mailto:support@beatapi.io). En instalaciones de terceros o de alojamiento propio, consulta al operador correspondiente sobre la información almacenada o procesada en su entorno.

@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ComposerSlot, useWorkspaceComposer } from '@/components/app/workspace-composer';
+import { useGenerationPreferences, useModelChoice } from '@/components/app/generation-preferences';
+import { orderModels } from '@/core/generation-providers/preferences';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { StudioComposer } from '@/components/studio/studio-composer';
@@ -99,6 +102,9 @@ export function BeatStudioWorkspace({
         : 'image';
   const imageModels = useMemo(() => getStudioModels('image'), []);
   const videoModels = useMemo(() => getStudioModels('video'), []);
+  const { provider, choose } = useWorkspaceComposer();
+  const { prefs, loaded } = useGenerationPreferences();
+  const initialized = useRef(false);
   const [draft, setDraft] = useState(() => {
     const draftMedia = initialMedia === 'video' ? 'video' : 'image';
     const models = draftMedia === 'video' ? videoModels : imageModels;
@@ -119,6 +125,25 @@ export function BeatStudioWorkspace({
   const [analysisFile, setAnalysisFile] = useState<File | null>(null);
   const [referenceUrls, setReferenceUrls] = useState<string[]>([]);
   const [error, setError] = useState('');
+  useEffect(() => {
+    if (!loaded || initialized.current) return;
+    initialized.current = true;
+    if (initialModelId || initialPrompt || media === 'analysis' || draft.prompt || referenceUrls.length) return;
+    const id = prefs.defaults.beatapi[media];
+    const model = findWorkspaceModelOption(media === 'video' ? videoModels : imageModels, id);
+    if (model && !prefs.hidden.includes(model.id)) {
+      setDraft(current => applyStudioDraftModel({ draft: current, model }));
+    }
+  }, [loaded, prefs, initialModelId, initialPrompt, media, draft.prompt, referenceUrls, videoModels, imageModels]);
+  useModelChoice(projectId, ({ kind, id }) => {
+    if (id.includes(':') || generation.isPending) return;
+    const model = findWorkspaceModelOption(kind === 'video' ? videoModels : imageModels, id);
+    if (!model) return;
+    initialized.current = true;
+    setMedia(kind);
+    setDraft(current => applyStudioDraftModel({ draft: { ...current, type: kind, generationMode: kind }, model }));
+    setError('');
+  });
   const models = draft.type === 'video' ? videoModels : imageModels;
   const selectedModel =
     findWorkspaceModelOption(models, draft.modelId) ?? models[0] ?? null;
@@ -235,12 +260,21 @@ export function BeatStudioWorkspace({
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_112%,rgba(255,122,51,0.12),transparent_34%),linear-gradient(180deg,#08090a_0%,#0b0b0d_48%,#08090a_100%)]" />
       <div className="pointer-events-none absolute inset-x-[8%] top-0 h-[62%] opacity-25 [background-image:radial-gradient(rgba(255,255,255,0.16)_0.75px,transparent_0.75px)] [background-size:18px_18px] [mask-image:linear-gradient(to_bottom,black,transparent)]" />
 
-      <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[220px] pt-8 sm:px-6 sm:pb-[210px]">
+      <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-8 sm:px-6" style={{ paddingBottom: provider === 'beatapi' ? 220 : 16 }}>
         {feedItems.length > 0 ? (
           <div className="flex min-h-full w-full flex-col justify-end">
             <StudioGenerationFeed
               items={feedItems}
               onReuse={(item) => {
+                if (item.modelId?.startsWith('openrouter:video:')) {
+                  window.dispatchEvent(new CustomEvent('beatdesign:reuse-video', { detail: { projectId, item } }));
+                  return;
+                }
+                if (item.modelId?.startsWith('openrouter:image:')) {
+                  window.dispatchEvent(new CustomEvent('beatdesign:reuse-image', { detail: { projectId, item } }));
+                  return;
+                }
+                choose('beatapi');
                 const next = applyStudioHistoryItem({
                   item,
                   imageModels,
@@ -259,11 +293,12 @@ export function BeatStudioWorkspace({
         )}
       </div>
 
-      <StudioComposer
+      <ComposerSlot />
+      {provider === 'beatapi' && <StudioComposer
         draft={draft}
         media={media}
-        imageModels={imageModels}
-        videoModels={videoModels}
+        imageModels={orderModels(imageModels, prefs, draft.modelId ?? undefined)}
+        videoModels={orderModels(videoModels, prefs, draft.modelId ?? undefined)}
         isBusy={generation.isPending}
         promptCharacterLimit={
           media === 'analysis'
@@ -299,7 +334,7 @@ export function BeatStudioWorkspace({
           if (nextMedia === 'analysis') return;
           const nextType = nextMedia === 'video' ? 'video' : 'image';
           const nextModels = nextType === 'video' ? videoModels : imageModels;
-          const nextModel = nextModels[0] ?? null;
+          const nextModel = findWorkspaceModelOption(nextModels, prefs.defaults.beatapi[nextType]) ?? nextModels[0] ?? null;
           if (nextModel) {
             setDraft((current) =>
               applyStudioDraftModel({
@@ -333,9 +368,9 @@ export function BeatStudioWorkspace({
           setError('');
           generation.mutate();
         }}
-      />
+      />}
 
-      {error ? (
+      {provider === 'beatapi' && error ? (
         <p className="pointer-events-none absolute inset-x-0 bottom-[88px] z-30 px-6 text-center text-sm text-[var(--beatcanvas-error)]">
           {error}
         </p>

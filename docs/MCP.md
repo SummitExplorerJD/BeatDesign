@@ -104,7 +104,7 @@ installation shapes.
 
 ## Tool groups
 
-There are **30** tools:
+There are **32** tools:
 
 - Skill (2): list the bundled official Skill catalog and read one complete
   versioned Skill definition.
@@ -116,8 +116,8 @@ There are **30** tools:
   video frame.
 - Canvas (5): get, browser view/focus, search, incremental apply, and
   continue-from-tail-frame.
-- Generation (5): list model capabilities, read one model, submit an
-  asset-first request, refresh status, and list history.
+- Generation (7) includes provider discovery, model discovery, model details,
+  draft preparation, Canvas submission, status and history.
 - Editor (8): get, incremental edit, SRT import, authoritative MP4 render,
   semantic snapshot, diagnostics, deep-link view, and command history.
 
@@ -166,6 +166,34 @@ to appear. Successful outputs are still project Assets and remain reusable in
 Canvas and Editor. BeatDesign does not duplicate API-key validity, balance,
 billing, or rate-limit policy. BeatAPI (or a fork's selected provider) remains
 authoritative, and its response or error details are returned to the MCP caller.
+
+### OpenRouter review from MCP
+
+1. Call `bdesign_generation_providers`. Call `bdesign_generation_models` with
+   `providerId: "openrouter"` and optionally `kind: "image"` or `"video"`.
+   Omitting the provider keeps the existing BeatAPI catalog. Read
+   `bdesign_generation_model_get` with the full logical model ID for the
+   endpoint, capabilities and prices. Catalog access follows the workspace
+   refresh policy. Refresh missing or stale data in Connections.
+2. Call `bdesign_generation_prepare` with the project ID, mode, logical
+   model ID, prompt, parameters and project Asset references. For images,
+   set `parameters.endpoint` to the selected endpoint tag. Use an empty
+   prompt for upscaling. The local preflight checks the same model, Asset
+   boundaries and caps as the UI. It never uploads, reserves funds, issues
+   a submission token or calls a paid endpoint. A null estimate is unknown.
+3. Present the estimate and decision. If blocked, stop. Otherwise provide
+   the user with only the returned `draft` object as JSON. In the matching
+   project's Studio or Canvas, open OpenRouter images or videos, choose
+   the corresponding video operation if needed and use **Paste MCP draft**.
+   Replacing the form only loads editable fields. The user reviews the
+   actual inputs, price and references before confirming. The server
+   recalculates charges and checks current budgets at submission.
+   `bdesign_generation_submit` cannot approve or submit OpenRouter requests.
+4. Use `bdesign_generation_history` for this project to find the local task
+   ID. Call `bdesign_generation_status` with that ID as `generationId`.
+   Refresh respects paused tracking and polling backoff. Use the returned
+   project Asset IDs with the existing Asset, Canvas and Editor tools.
+   A draft is not a generation and has no task ID.
 
 `bdesign_canvas_apply` and `bdesign_editor_edit` advertise every supported
 incremental operation as a concrete JSON Schema. Agents can discover required

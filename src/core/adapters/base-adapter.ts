@@ -13,6 +13,8 @@ export type EffectRecord = {
 };
 
 export type GenerationResult = {
+  video?: Uint8Array;
+  images?: Array<{ bytes: Uint8Array; mimeType: string; width: number; height: number }>;
   status: 'succeeded' | 'failed' | 'processing' | 'pending';
   output?: unknown;
   error?: string;
@@ -27,7 +29,7 @@ export abstract class BaseAdapter {
 
   abstract createGeneration(input: unknown): Promise<GenerationResult>;
 
-  async checkStatus?(taskId: string): Promise<GenerationResult>;
+  async checkStatus?(taskId: string, previousOutput?: unknown): Promise<GenerationResult>;
 
   estimateCost?(input: unknown): number;
 }

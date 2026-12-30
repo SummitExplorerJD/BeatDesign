@@ -1,6 +1,24 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { getGenerationById } from '@/core/effects/record-generation';
 import { startBackendPollingForGeneration } from '@/core/effects/server-poller';
+import { setVideoTracking } from '@/core/effects/generation-sync';
+import { validateTrustedWorkspaceJsonMutation } from '@/lib/trusted-local-request';
+import { readRequestJsonWithLimit } from '@/lib/request-body-limit';
+import { z } from 'zod';
+
+async function POST({ request }: { request: Request }) {
+  const trust = validateTrustedWorkspaceJsonMutation(request);
+  if (!trust.ok) return Response.json({ error: trust.message }, { status: trust.status });
+  const parsed = z.strictObject({
+    wmTaskId: z.string().uuid(), projectId: z.string().min(1), paused: z.boolean(),
+  }).safeParse(await readRequestJsonWithLimit(request, 1024).catch(() => null));
+  if (!parsed.success) return Response.json({ error: 'invalid_request' }, { status: 400 });
+  const { wmTaskId, projectId, paused } = parsed.data;
+  const row = await setVideoTracking(wmTaskId, projectId, paused);
+  if (!row) return Response.json({ error: 'invalid_task' }, { status: 409 });
+  if (!paused) startBackendPollingForGeneration({ wmTaskId, effectId: row.effectId, resume: true });
+  return Response.json({ paused });
+}
 
 async function GET({ request }: { request: Request }) {
   const params = new URL(request.url).searchParams;
@@ -28,5 +46,5 @@ async function GET({ request }: { request: Request }) {
 }
 
 export const Route = createFileRoute('/api/effects/status')({
-  server: { handlers: { GET } },
+  server: { handlers: { GET, POST } },
 });

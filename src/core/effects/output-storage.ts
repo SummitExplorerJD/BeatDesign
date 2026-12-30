@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { GenerationResult } from '@/core/adapters/base-adapter';
 
 import { resolveOutputMedia } from './output-media';
 import { isOfficialBeatApiMediaUrl } from './beatapi-media-url';
@@ -108,6 +109,48 @@ export const buildOutputStoragePlan = ({
     ...entry,
   }));
 };
+
+export async function persistInlineVideo(
+  bytes: Uint8Array, generationId: string, projectId: string, effectId: number, provider: string
+) {
+  const mimeType = 'video/mp4';
+  const persisted = await persistLocalProjectAsset({
+    assetId: createLocalProviderAssetId(projectId, provider + ':' + generationId),
+    projectId, filename: 'generated-video.mp4', mimeType, bytes,
+  });
+  const assetId = await recordUserAsset({
+    id: persisted.assetId, type: 'video', source: 'provider', originProjectId: projectId,
+    storageProvider: LOCAL_PROJECT_ASSET_PROVIDER, bucket: LOCAL_PROJECT_ASSET_BUCKET,
+    objectKey: persisted.objectKey, publicUrl: persisted.publicUrl, filename: persisted.filename,
+    mimeType, sizeBytes: persisted.sizeBytes, sha256: persisted.sha256, metadata: { generationId, provider, effectId },
+  });
+  await linkGenerationAsset({ generationId, assetId, role: 'output' });
+  return { assetIds: [assetId], result_url: persisted.publicUrl, video_urls: [persisted.publicUrl] };
+}
+
+export async function persistInlineImages(
+  images: NonNullable<GenerationResult['images']>, generationId: string,
+  projectId: string, effectId: number, provider: string
+) {
+  const assetIds: string[] = [];
+  const urls: string[] = [];
+  for (const { bytes, mimeType, width, height } of images) {
+    const persisted = await persistLocalProjectAsset({
+      projectId, filename: 'generated-' + (urls.length + 1) + '.' + mimeType.slice(6), mimeType, bytes,
+    });
+    const assetId = await recordUserAsset({
+      id: persisted.assetId, type: 'image', source: 'provider', originProjectId: projectId,
+      storageProvider: LOCAL_PROJECT_ASSET_PROVIDER, bucket: LOCAL_PROJECT_ASSET_BUCKET,
+      objectKey: persisted.objectKey, publicUrl: persisted.publicUrl, filename: persisted.filename,
+      mimeType, width, height, sizeBytes: persisted.sizeBytes, sha256: persisted.sha256,
+      metadata: { generationId, provider, effectId },
+    });
+    await linkGenerationAsset({ generationId, assetId, role: 'output' });
+    assetIds.push(assetId);
+    urls.push(persisted.publicUrl);
+  }
+  return { assetIds, result_url: urls[0], image_urls: urls, result_urls: urls };
+}
 
 export async function persistEffectOutputIfNeeded({
   output,

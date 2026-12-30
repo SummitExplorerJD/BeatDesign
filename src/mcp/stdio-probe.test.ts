@@ -15,11 +15,13 @@ const send = (
 
 const readJsonLine = async (
   child: ReturnType<typeof spawn>,
+  method: string,
   timeoutMs = 12_000
 ) =>
   new Promise<Record<string, unknown>>((resolveLine, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error('Timed out waiting for MCP stdio response'));
+      child.stdout?.off('data', onData);
+      reject(new Error(`MCP stdio ${method} exceeded ${timeoutMs} ms (exit code ${child.exitCode ?? 'running'})`));
     }, timeoutMs);
     let buffer = '';
     const onData = (chunk: Buffer) => {
@@ -59,7 +61,7 @@ test('MCP stdio handshake lists the catalogued tools and can list projects', asy
         clientInfo: { name: 'beatdesign-stdio-probe', version: '0.0.1' },
       },
     });
-    const initialized = await readJsonLine(child);
+    const initialized = await readJsonLine(child, 'initialize');
     const initResult = initialized.result as {
       serverInfo?: { name?: string; version?: string };
       capabilities?: { resources?: object };
@@ -84,7 +86,7 @@ test('MCP stdio handshake lists the catalogued tools and can list projects', asy
 
     send(child, { jsonrpc: '2.0', method: 'notifications/initialized' });
     send(child, { jsonrpc: '2.0', id: 2, method: 'tools/list' });
-    const listed = await readJsonLine(child);
+    const listed = await readJsonLine(child, 'tools/list');
     const tools = (
       listed.result as { tools?: Array<{ name: string }> }
     ).tools?.map((tool) => tool.name);
@@ -95,7 +97,7 @@ test('MCP stdio handshake lists the catalogued tools and can list projects', asy
       id: 3,
       method: 'resources/list',
     });
-    const listedResources = await readJsonLine(child);
+    const listedResources = await readJsonLine(child, 'resources/list');
     const resources = (
       listedResources.result as {
         resources?: Array<{ uri: string; mimeType?: string }>;
@@ -114,7 +116,7 @@ test('MCP stdio handshake lists the catalogued tools and can list projects', asy
       id: 4,
       method: 'resources/templates/list',
     });
-    const listedTemplates = await readJsonLine(child);
+    const listedTemplates = await readJsonLine(child, 'resources/templates/list');
     const resourceTemplates = (
       listedTemplates.result as {
         resourceTemplates?: Array<{ uriTemplate: string }>;
@@ -132,7 +134,7 @@ test('MCP stdio handshake lists the catalogued tools and can list projects', asy
       method: 'resources/read',
       params: { uri: 'beatdesign://skills' },
     });
-    const readCatalog = await readJsonLine(child);
+    const readCatalog = await readJsonLine(child, 'resources/read');
     const catalogText = (
       readCatalog.result as { contents?: Array<{ text?: string }> }
     ).contents?.[0]?.text;
@@ -148,7 +150,7 @@ test('MCP stdio handshake lists the catalogued tools and can list projects', asy
       method: 'tools/call',
       params: { name: 'bdesign_skill_list', arguments: {} },
     });
-    const listedSkills = await readJsonLine(child);
+    const listedSkills = await readJsonLine(child, 'bdesign_skill_list');
     const skillPayload = listedSkills.result as {
       structuredContent?: { result?: { skills?: unknown[] } };
     };
@@ -160,7 +162,7 @@ test('MCP stdio handshake lists the catalogued tools and can list projects', asy
       method: 'tools/call',
       params: { name: 'bdesign_project_list', arguments: { limit: 5 } },
     });
-    const listedProjects = await readJsonLine(child, 15_000);
+    const listedProjects = await readJsonLine(child, 'bdesign_project_list', 15_000);
     const payload = listedProjects.result as {
       structuredContent?: { result?: unknown };
     };

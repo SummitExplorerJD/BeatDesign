@@ -1242,6 +1242,8 @@ export function useBeatCanvasReactFlowAdapter({
 
   const createDraftCard = useCallback(
     ({
+      selectedModelId,
+      routerModelId,
       taskType,
       prompt,
       referenceCardIds,
@@ -1260,6 +1262,8 @@ export function useBeatCanvasReactFlowAdapter({
       activateOnInsert = true,
       recordHistory = true,
     }: {
+      selectedModelId?: string;
+      routerModelId?: string;
       taskType: CanvasCardMediaType;
       prompt: string;
       referenceCardIds: string[];
@@ -1281,10 +1285,10 @@ export function useBeatCanvasReactFlowAdapter({
       const editor = editorRef.current;
       const model =
         taskType === 'image'
-          ? getSelectableModel(imageModels, initialImageModelId)
-          : getSelectableModel(videoModels, initialVideoModelId);
+          ? getSelectableModel(imageModels, selectedModelId ?? initialImageModelId)
+          : getSelectableModel(videoModels, selectedModelId ?? initialVideoModelId);
 
-      if (!editor || !model) return null;
+      if (!editor || !model || (selectedModelId && model.id !== selectedModelId)) return null;
 
       if (recordHistory) {
         recordCanvasHistory();
@@ -1308,7 +1312,7 @@ export function useBeatCanvasReactFlowAdapter({
         workflowTemplateId,
         status: 'idle',
         error: null,
-        modelId: defaults.modelId,
+        modelId: routerModelId ?? defaults.modelId,
         aspectRatio: aspectRatio ?? defaults.aspectRatio,
         outputQuality: defaults.outputQuality,
         duration: defaults.duration,

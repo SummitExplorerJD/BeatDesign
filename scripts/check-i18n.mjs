@@ -55,7 +55,7 @@ function assertNoHanInFile(relativePath, failures) {
   });
 }
 
-const localeCodes = ['en', 'zh', 'ja'];
+const localeCodes = readJson('project.inlang/settings.json').locales;
 const messages = Object.fromEntries(
   localeCodes.map((locale) => [
     locale,

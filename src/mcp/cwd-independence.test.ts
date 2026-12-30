@@ -117,6 +117,7 @@ test('MCP server starts and answers when spawned from a foreign working director
     }
   } finally {
     if (!child.killed) child.kill();
-    rmSync(foreignRoot, { recursive: true, force: true });
+    // Windows may retain the cwd handle briefly after the child exits.
+    rmSync(foreignRoot, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
   }
 });
