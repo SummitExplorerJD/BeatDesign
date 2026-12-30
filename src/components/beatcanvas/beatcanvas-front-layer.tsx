@@ -940,7 +940,7 @@ export function BeatCanvasFrontLayer() {
         </div>
       ) : null}
 
-      {activeDraftCard && provider === 'beatapi' ? (
+      {activeDraftCard && provider === 'beatapi' && !activeDraftCard.modelId.startsWith('openrouter:') ? (
         <BeatCanvasComposerShell
           activeDraftCard={activeDraftCard}
           composerRef={composerRef}

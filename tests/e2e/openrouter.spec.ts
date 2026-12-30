@@ -234,8 +234,24 @@ for (const mode of ['studio', 'canvas']) {
         const zoom = page.getByRole('button', { name: /zoom in/i });
         await expect(zoom).toBeVisible();
         expect(panel.y + panel.height).toBeLessThan((await zoom.boundingBox())!.y);
+        const add = page.getByTitle('Generation node', { exact: true });
+        await add.click();
+        await expect(page.locator('.react-flow__node')).toHaveCount(1);
+        await expect(dialog.getByRole('textbox')).toBeVisible();
+        await add.click();
+        await expect(page.locator('.react-flow__node')).toHaveCount(2);
+        await dialog.getByRole('textbox').fill('A second mountain');
+        await expect.poll(async () => {
+          const snapshot = await request.get('/api/app/projects/' + projectId + '/snapshot');
+          return (await snapshot.json()).document.cards;
+        }).toEqual(expect.arrayContaining([
+          expect.objectContaining({ kind: 'generation', modelId: model.id, prompt: 'A mountain' }),
+          expect.objectContaining({ kind: 'generation', modelId: model.id, prompt: 'A second mountain' }),
+        ]));
+        await dialog.getByRole('textbox').fill('A mountain');
+      } else {
+        await dialog.getByRole('button', { name: 'Expand generation panel' }).click();
       }
-      await dialog.getByRole('button', { name: 'Expand generation panel' }).click();
       await expect(dialog.getByRole('textbox')).toHaveValue('A mountain');
       await expect(dialog.getByLabel('Provider endpoint')).toHaveValue('fixture');
       expect(prechecked).toBeUndefined();
@@ -320,6 +336,14 @@ for (const mode of ['studio', 'canvas']) {
     await dialog.getByRole('button', { name: 'Replace form with draft' }).click();
     await expect(dialog.getByLabel('Duration (s)')).toHaveValue('5');
     if (inline) {
+      if (mode === 'canvas') {
+        await page.getByTitle('Generation node', { exact: true }).click();
+        await expect(page.locator('.react-flow__node')).toHaveCount(1);
+        await expect.poll(async () => {
+          const snapshot = await request.get('/api/app/projects/' + projectId + '/snapshot');
+          return (await snapshot.json()).document.cards[0];
+        }).toMatchObject({ type: 'video', modelId: model.id, prompt: 'Wind in trees' });
+      }
       await dialog.getByRole('button', { name: 'Minimize generation panel' }).click();
       await dialog.getByRole('button', { name: 'Expand generation panel' }).click();
       await expect(dialog.getByLabel('Duration (s)')).toHaveValue('5');

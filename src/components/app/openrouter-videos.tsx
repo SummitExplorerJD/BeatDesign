@@ -1,4 +1,4 @@
-import { InlineComposer, ReviewArrow, useWorkspaceComposer } from './workspace-composer';
+import { InlineComposer, ReviewArrow, useCanvasForm, useWorkspaceComposer } from './workspace-composer';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Video } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -65,6 +65,16 @@ export function OpenRouterVideos({ projectId, canvas }: { projectId: string; can
     setReview(undefined); setError('');
   }
   const initialized = useRef(false);
+  useCanvasForm('video', canvas, {
+    modelId: prefix + modelId, prompt, busy,
+    restore: draft => {
+      initialized.current = true;
+      setModelId(draft.modelId.slice(prefix.length));
+      setPrompt(draft.prompt);
+      setIds([]); setFrames({}); setReview(undefined); setError('');
+      applyPreset(prefs.presets[draft.modelId] ?? { options: {} });
+    },
+  });
   useEffect(() => {
     if (!inline || !loaded || initialized.current) return;
     initialized.current = true;

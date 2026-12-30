@@ -222,7 +222,7 @@ export function BeatCanvasShell({
     initialModelId,
     imageModels,
   });
-  const { provider, choose } = useWorkspaceComposer();
+  const { provider, choose, forms, kind } = useWorkspaceComposer();
   const { prefs } = useGenerationPreferences();
   const initialImageModel = getSelectableModel(
     imageModels,
@@ -487,10 +487,41 @@ export function BeatCanvasShell({
     updateDraftCard,
   });
 
+  const newRouterNode = useRef<string | null>(null);
   const handleCreatePromptDraft = useCallback((type: Parameters<typeof createBeatDraft>[0]) => {
-    if (provider === 'openrouter') return choose(provider, type === 'video' ? 'video' : 'image');
-    if (provider === 'beatapi') createBeatDraft(type);
-  }, [provider, choose, createBeatDraft]);
+    if (provider === 'beatapi') return createBeatDraft(type);
+    if (provider !== 'openrouter') return;
+    const media = type === 'video' ? 'video' : 'image';
+    const form = forms.current[media];
+    if (!form || form.busy) return;
+    choose(provider, media);
+    const source = selectedCanvasCardIds.length === 1
+      ? canvasCardsRef.current[selectedCanvasCardIds[0]] : undefined;
+    newRouterNode.current = createDraftCard({
+      taskType: media, prompt: form.prompt, routerModelId: form.modelId,
+      referenceCardIds: source && source.kind !== 'generation' ? [source.id] : [],
+    });
+  }, [provider, forms, choose, createBeatDraft, selectedCanvasCardIds, canvasCardsRef, createDraftCard]);
+
+  const selectedId = selectedCanvasCardIds.length === 1 ? selectedCanvasCardIds[0] : null;
+  useEffect(() => {
+    if (!selectedId || provider !== 'openrouter') return;
+    const card = canvasCardsRef.current[selectedId];
+    if (card?.kind !== 'generation' || !card.modelId.startsWith('openrouter:' + card.type + ':')) return;
+    const form = forms.current[card.type];
+    if (!form || form.busy) return;
+    if (newRouterNode.current !== selectedId) {
+      form.restore(card);
+      choose('openrouter', card.type);
+    }
+    newRouterNode.current = null;
+    forms.current.edit = ({ modelId, prompt }) => {
+      if (modelId.startsWith('openrouter:' + card.type + ':')) {
+        updateDraftCard(selectedId, { modelId, prompt });
+      }
+    };
+    return () => { delete forms.current.edit; };
+  }, [selectedId, provider, forms, canvasCardsRef, choose, updateDraftCard]);
 
   const {
     handleGenerateDraft,
@@ -1695,7 +1726,7 @@ export function BeatCanvasShell({
             projectId={projectId}
             disabled={!isWorkspaceReady}
             onUploadMedia={openMediaUploadPicker}
-            onCreateImageDraft={() => handleCreatePromptDraft('image')}
+            onCreateImageDraft={() => handleCreatePromptDraft(provider === 'openrouter' ? kind : 'image')}
             onInsertHistoryAsset={(asset) =>
               insertProjectAsset({ ...asset, projectId })
             }

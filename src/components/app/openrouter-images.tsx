@@ -1,4 +1,4 @@
-import { InlineComposer, ReviewArrow, useWorkspaceComposer } from './workspace-composer';
+import { InlineComposer, ReviewArrow, useCanvasForm, useWorkspaceComposer } from './workspace-composer';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ImagePlus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -63,6 +63,17 @@ export function OpenRouterImages({ projectId, canvas }: { projectId: string; can
     setReview(undefined); setResults([]); setError('');
   }
   const initialized = useRef(false);
+  useCanvasForm('image', canvas, {
+    modelId: prefix + modelId, prompt, busy,
+    restore: draft => {
+      initialized.current = true;
+      selectImage(draft.modelId, false);
+      setPrompt(draft.prompt);
+      setIds([]);
+      setTag(prefs.presets[draft.modelId]?.endpoint ?? '');
+      setOptions(prefs.presets[draft.modelId]?.options as ImageOptions ?? {});
+    },
+  });
   useEffect(() => {
     if (!inline || !loaded || initialized.current) return;
     initialized.current = true;

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUp, ChevronDown, ChevronUp } from 'lucide-react';
 import type { Provider } from '@/core/generation-providers/preferences';
@@ -6,7 +6,15 @@ import { useTranslations } from '@/core/workspace-lib/shims/next-intl';
 import { useGenerationPreferences, useModelChoice } from './generation-preferences';
 
 type Kind = 'image' | 'video';
+type Draft = { modelId: string; prompt: string };
+type CanvasForms = Partial<Record<Kind, Draft & {
+  restore: (draft: Draft) => void;
+  busy: boolean;
+}>> & { edit?: (draft: Draft) => void };
 type Selection = {
+  forms: RefObject<CanvasForms>;
+  collapsed: boolean;
+  setCollapsed: (collapsed: boolean) => void;
   provider?: Provider;
   kind: Kind;
   choose: (provider: Provider, kind?: Kind) => void;
@@ -14,17 +22,34 @@ type Selection = {
   mount: (element: HTMLDivElement | null) => void;
 };
 const ComposerContext = createContext<Selection>({
+  forms: { current: {} }, collapsed: false, setCollapsed: () => {},
   provider: 'beatapi', kind: 'image', choose: () => {}, target: null, mount: () => {},
 });
 export const useWorkspaceComposer = () => useContext(ComposerContext);
 
+export function useCanvasForm(kind: Kind, canvas: boolean, form: NonNullable<CanvasForms[Kind]>) {
+  const { forms, provider } = useWorkspaceComposer();
+  useEffect(() => {
+    if (!canvas) return;
+    forms.current[kind] = form;
+    return () => { delete forms.current[kind]; };
+  }, [canvas, forms, kind, form]);
+  const { prompt, modelId } = form;
+  useEffect(() => {
+    if (canvas && provider === 'openrouter') forms.current.edit?.({ prompt, modelId });
+  }, [canvas, forms, prompt, modelId, provider]);
+}
+
 export function WorkspaceComposerProvider({ projectId, children }: { projectId: string; children: ReactNode }) {
   const { prefs, loaded } = useGenerationPreferences();
   const [target, mount] = useState<HTMLDivElement | null>(null);
+  const forms = useRef<CanvasForms>({});
+  const [collapsed, setCollapsed] = useState(false);
   const [kind, setKind] = useState<Kind>('image');
   const [override, setOverride] = useState<Provider>();
   useEffect(() => { setOverride(undefined); }, [prefs.provider]);
   const choose = useCallback((provider: Provider, next?: Kind) => {
+    setCollapsed(false);
     setOverride(provider);
     if (next) setKind(next);
   }, []);
@@ -32,7 +57,7 @@ export function WorkspaceComposerProvider({ projectId, children }: { projectId: 
     choose(id.startsWith('openrouter:') ? 'openrouter' : 'beatapi', kind);
   });
   return <ComposerContext.Provider value={{
-    provider: loaded ? override ?? prefs.provider : undefined, kind, choose, target, mount,
+    provider: loaded ? override ?? prefs.provider : undefined, kind, choose, target, mount, forms, collapsed, setCollapsed,
   }}>{children}</ComposerContext.Provider>;
 }
 
@@ -49,9 +74,8 @@ export function ComposerSlot({ canvas = false }: { canvas?: boolean }) {
 }
 
 export function InlineComposer({ title, children, busy }: { title: string; children: ReactNode; busy: boolean }) {
-  const { target, kind, choose } = useWorkspaceComposer();
+  const { target, kind, choose, collapsed, setCollapsed } = useWorkspaceComposer();
   const t = useTranslations('AppShell.header.apiConfig');
-  const [collapsed, setCollapsed] = useState(false);
   const bodyId = useId();
   const toggleLabel = t(collapsed ? 'orExpand' : 'orMinimize');
   if (!target) return null;
@@ -68,7 +92,7 @@ export function InlineComposer({ title, children, busy }: { title: string; child
           {t(type === 'image' ? 'catalogImage' : 'catalogVideo')}
         </button>)}
       <button type="button" aria-expanded={!collapsed} aria-controls={bodyId}
-        aria-label={toggleLabel} title={toggleLabel} onClick={() => setCollapsed(value => !value)}
+        aria-label={toggleLabel} title={toggleLabel} onClick={() => setCollapsed(!collapsed)}
         className="ml-auto flex h-9 min-w-9 items-center justify-center gap-2 rounded-full px-2 text-xs font-medium text-white/75 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#ff7a33]">
         {collapsed && <span className="pl-1">{title}</span>}
         {collapsed ? <ChevronUp aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}

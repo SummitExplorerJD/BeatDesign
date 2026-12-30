@@ -14,6 +14,8 @@ BeatAPI remains the initial provider. Its native tools, analysis and AI redo ret
 
 Use the chevron at the top right of the composer to minimize it without losing your draft. Expand it again from the compact bar. In Canvas, the bar sits above the zoom controls.
 
+In Canvas, **+** creates a generation node for the current image or video model and opens the composer. The node stores the prompt and model. Selecting a different saved node restores those fields. Check the endpoint, settings and references again before reviewing a request. Creating a node does not submit a job.
+
 | Studio with a simulated endpoint | Canvas with the composer minimized |
 | --- | --- |
 | ![OpenRouter image controls in Studio](images/openrouter-studio.jpg) | ![Canvas with the zoom controls visible](images/openrouter-canvas.jpg) |
